@@ -80,6 +80,12 @@ checksum = "sha256:91ad9ce96e156065ba2c751a7392ee748fa8e49b063e14d7203df6e957c21
 url = "https://github.com/direnv/direnv/releases/download/v2.38.2/direnv.darwin-amd64"
 url_api = "https://api.github.com/repos/direnv/direnv/releases/assets/627455432"
 
+[tools.direnv."platforms.windows-x64"]
+checksum = "sha256:62a6a16a3473b8e03c2cdc4e2099655bd4284f6da92122b96d78cdce724d4064"
+checksum_source = "mise-versions"
+url = "https://github.com/direnv/direnv/releases/download/v2.38.2/direnv.windows-amd64.exe"
+url_api = "https://api.github.com/repos/direnv/direnv/releases/assets/627455613"
+
 [[tools.hadolint]]
 version = "2.15.1"
 backend = "aqua:hadolint/hadolint"
