@@ -5,7 +5,7 @@ python.uv_venv_auto = "create|source"
 
 [tools]
 python = "3.15.2"
-hadolint = "2.15.1"
+hadolint = "2.16.1"
 actionlint = "1.7.12"
 uv = "0.13.13"
 ruff = "0.17.6"
