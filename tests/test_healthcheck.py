@@ -78,7 +78,7 @@ def test_reporter_throttles_idle_heartbeat(
     )
 
 
-def test_running_job_starts_and_joins_heartbeat_thread(
+def test_running_job_refreshes_heartbeat_until_stopped_then_returns_to_idle(
     tmp_path: Path, mocker: MockerFixture
 ) -> None:
     path = tmp_path / "health.json"
@@ -90,31 +90,39 @@ def test_running_job_starts_and_joins_heartbeat_thread(
     )
     event = event_factory.return_value
     thread = thread_factory.return_value
-    lifecycle: list[str] = []
-    thread.start.side_effect = lambda: lifecycle.append("start")
-    event.set.side_effect = lambda: lifecycle.append("stop")
-    thread.join.side_effect = lambda: lifecycle.append("join")
+    lifecycle = mocker.Mock()
+    lifecycle.attach_mock(thread.start, "start")
+    lifecycle.attach_mock(event.set, "stop")
+    lifecycle.attach_mock(thread.join, "join")
+    event.wait.side_effect = [False, False, True]
     reporter = HealthReporter(
         path=path,
-        clock=mocker.Mock(side_effect=[100.0, 101.0, 102.0]),
+        clock=mocker.Mock(side_effect=[100.0, 101.0, 111.0, 121.0, 122.0]),
+        heartbeat_interval=10.0,
     )
 
     with reporter.running_job():
-        assert json.loads(path.read_text(encoding="utf-8"))["state"] == "running"
-        assert lifecycle == ["start"]
+        assert json.loads(path.read_text(encoding="utf-8")) == health_payload(
+            state="running", heartbeat=101.0
+        )
+        thread.start.assert_called_once_with()
+        worker = thread_factory.call_args.kwargs
+        worker["target"](*worker["args"])
+        assert json.loads(path.read_text(encoding="utf-8")) == health_payload(
+            state="running", heartbeat=121.0
+        )
+        assert check_health(path=path, clock=lambda: 140.0) == (True, "healthy")
+        event.set.assert_not_called()
 
-    event_factory.assert_called_once_with()
-    thread_factory.assert_called_once_with(
-        target=reporter._heartbeat_until_stopped,
-        args=(event,),
-        daemon=True,
-        name="renamarr-heartbeat",
+    assert event.wait.call_args_list == [mocker.call(10.0)] * 3
+    assert lifecycle.mock_calls == [
+        mocker.call.start(),
+        mocker.call.stop(),
+        mocker.call.join(),
+    ]
+    assert json.loads(path.read_text(encoding="utf-8")) == health_payload(
+        state="idle", heartbeat=122.0
     )
-    thread.start.assert_called_once_with()
-    event.set.assert_called_once_with()
-    thread.join.assert_called_once_with()
-    assert lifecycle == ["start", "stop", "join"]
-    assert json.loads(path.read_text(encoding="utf-8"))["state"] == "idle"
 
 
 def test_running_job_returns_to_idle_after_exception(tmp_path: Path) -> None:
@@ -125,22 +133,6 @@ def test_running_job_returns_to_idle_after_exception(tmp_path: Path) -> None:
         raise RuntimeError("job failed")
 
     assert json.loads(path.read_text(encoding="utf-8"))["state"] == "idle"
-
-
-def test_job_heartbeat_refreshes_until_stopped(tmp_path: Path, mocker) -> None:
-    path = tmp_path / "health.json"
-    stopped = mocker.Mock()
-    stopped.wait.side_effect = [False, True]
-    reporter = HealthReporter(
-        path=path,
-        clock=mocker.Mock(side_effect=[0.0, 10.0]),
-        heartbeat_interval=10.0,
-    )
-
-    reporter._heartbeat_until_stopped(stopped)
-
-    assert json.loads(path.read_text(encoding="utf-8"))["heartbeat"] == 10.0
-    assert stopped.wait.call_args_list == [mocker.call(10.0), mocker.call(10.0)]
 
 
 @pytest.mark.parametrize("state", list(HealthState))

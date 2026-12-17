@@ -29,9 +29,14 @@ class _CommandPollingSettingsInput(TypedDict, total=False):
             id="boolean-check-interval",
         ),
         pytest.param(
+            {"check_interval_seconds": 0},
+            "^check_interval_seconds must be a positive integer$",
+            id="zero-check-interval",
+        ),
+        pytest.param(
             {"check_interval_seconds": -1},
             "^check_interval_seconds must be a positive integer$",
-            id="non-positive-check-interval",
+            id="negative-check-interval",
         ),
         pytest.param(
             {"timeout_seconds": 10, "check_interval_seconds": 11},
@@ -49,7 +54,7 @@ def test_command_polling_settings_reject_invalid_values(
 
 
 def test_command_polling_settings_accept_valid_boundary() -> None:
-    assert CommandPollingSettings(10, 10) == CommandPollingSettings(
-        timeout_seconds=10,
-        check_interval_seconds=10,
-    )
+    settings = CommandPollingSettings(timeout_seconds=10, check_interval_seconds=10)
+
+    assert settings.timeout_seconds == 10
+    assert settings.check_interval_seconds == 10

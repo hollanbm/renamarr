@@ -23,12 +23,13 @@ def configured_adapter(mocker: MockerFixture, items: list[MediaItem]) -> MagicMo
     adapter.is_media_analysis_enabled.return_value = True
     adapter.start_media_analysis.return_value = 10
     adapter.get_command_status.return_value = CommandStatus(True, True)
-    previewed_ids: set[int] = set()
 
     def preview(item: MediaItem) -> FileRenameCandidate | None:
-        if item.id in previewed_ids:
+        if any(
+            item.id in call.args[0].item_ids
+            for call in adapter.start_file_rename.call_args_list
+        ):
             return None
-        previewed_ids.add(item.id)
         return FileRenameCandidate(item, (item.id * 10,), item.title)
 
     adapter.get_file_rename_candidate.side_effect = preview
@@ -66,17 +67,17 @@ def without_file_renames(adapter: MagicMock) -> None:
     adapter.get_file_rename_candidate.side_effect = None
 
 
-def test_scan_runs_shared_workflow_in_sorted_order(
+def test_scan_runs_shared_workflow_in_title_order(
     mock_loguru_debug: MagicMock,
     mock_loguru_info: MagicMock,
     mocker: MockerFixture,
 ) -> None:
-    item_b = MediaItem(2, "B", "/root/nested/old-b")
-    item_a = MediaItem(1, "A", "/root/old-a")
+    item_b = MediaItem(1, "B", "/root/nested/old-b")
+    item_a = MediaItem(2, "A", "/root/old-a")
     adapter = configured_adapter(mocker, [item_b, item_a])
-    candidate_a = FileRenameCandidate(item_a, (10,), "A")
-    candidate_b = FileRenameCandidate(item_b, (20,), "B")
-    file_batch = FileRenameBatch((1, 2), (10, 20), "A, B")
+    candidate_a = FileRenameCandidate(item_a, (20,), "A")
+    candidate_b = FileRenameCandidate(item_b, (10,), "B")
+    file_batch = FileRenameBatch((2, 1), (20, 10), "A, B")
     folder_batch_a = FolderRenameBatch("/root", (item_a,))
     folder_batch_b = FolderRenameBatch("/root/nested", (item_b,))
 
@@ -244,7 +245,7 @@ def test_scan_propagates_unexpected_adapter_errors(
         ).scan()
 
 
-def test_analysis_failure_is_recorded_and_discovery_continues(
+def test_analysis_failure_is_recorded_and_file_renames_continue(
     mock_loguru_debug: MagicMock,
     mock_loguru_error: MagicMock,
     mocker: MockerFixture,
@@ -255,12 +256,15 @@ def test_analysis_failure_is_recorded_and_discovery_continues(
     ]
     adapter = configured_adapter(mocker, items)
     adapter.is_media_analysis_enabled.side_effect = ArrOperationError("analysis failed")
-    without_file_renames(adapter)
 
     result = Renamarr("test", adapter, analyze_files=True).scan()
 
     assert result.items_found == 2
     assert result.analysis == WorkSummary(failed=2)
+    assert result.file_renames == WorkSummary(success=2)
+    adapter.start_file_rename.assert_called_once_with(
+        FileRenameBatch((1, 2), (10, 20), "Item A, Item B")
+    )
     assert result.failures == (
         ScanFailure(ScanPhase.ANALYSIS, (1, 2), "analysis failed"),
     )
@@ -272,10 +276,31 @@ def test_analysis_failure_is_recorded_and_discovery_continues(
         call("analysis failed"),
         call(
             "Finished Renamarr with 1 failures | "
-            "file renames: [ success=0, failed=0, skipped=2 ] | "
+            "file renames: [ success=2, failed=0, skipped=0 ] | "
             "folder renames: [ success=0, failed=0, skipped=2 ]"
         ),
     ]
+
+
+@pytest.mark.parametrize("discovery_error", [False, True], ids=["empty", "error"])
+def test_discovery_failure_preserves_prior_analysis_failure(
+    mocker: MockerFixture, discovery_error: bool
+) -> None:
+    adapter = configured_adapter(mocker, [])
+    adapter.start_media_analysis.side_effect = ArrOperationError("analysis failed")
+    if discovery_error:
+        adapter.list_media_items.side_effect = ArrOperationError("discovery failed")
+
+    result = Renamarr("test", adapter, analyze_files=True).scan()
+
+    assert result.failures == (
+        ScanFailure(ScanPhase.ANALYSIS, (), "analysis failed"),
+        ScanFailure(
+            ScanPhase.DISCOVERY,
+            (),
+            "discovery failed" if discovery_error else "Media library is empty",
+        ),
+    )
 
 
 def test_completed_unsuccessful_analysis_command_is_recorded(
@@ -306,10 +331,10 @@ def test_command_polling_checks_immediately_then_sleeps(
         CommandStatus(True, True),
     ]
     without_file_renames(adapter)
-    monotonic = mocker.patch(
-        "renamarr.renamarr.time.monotonic", side_effect=[1000.0, 1000.0, 1001.0]
-    )
-    sleep = mocker.patch("renamarr.renamarr.time.sleep")
+    mocker.patch("renamarr.renamarr.time.monotonic", return_value=1000.0)
+    polling = mocker.Mock()
+    polling.attach_mock(adapter.get_command_status, "check")
+    polling.attach_mock(mocker.patch("renamarr.renamarr.time.sleep"), "sleep")
 
     result = Renamarr(
         "test",
@@ -319,9 +344,7 @@ def test_command_polling_checks_immediately_then_sleeps(
     ).scan()
 
     assert result.analysis == WorkSummary(success=1)
-    assert adapter.get_command_status.call_args_list == [call(10), call(10)]
-    sleep.assert_called_once_with(1)
-    assert monotonic.call_count == 3
+    assert polling.mock_calls == [call.check(10), call.sleep(1), call.check(10)]
 
 
 def test_command_polling_times_out_before_sleep(mocker: MockerFixture) -> None:
@@ -565,28 +588,44 @@ def test_completed_file_batch_verifies_each_item_and_preserves_partial_success(
     )
 
 
-def test_multiple_files_are_renamed_once_and_skipped_on_next_scan(
+def test_scan_retries_only_pending_files_then_skips_completed_item(
     mocker: MockerFixture,
 ) -> None:
     item = MediaItem(1, "Movie", "/root/Movie")
     adapter = configured_adapter(mocker, [item])
-    adapter.get_file_rename_candidate.side_effect = [
-        FileRenameCandidate(item, (10, 11, 12), "Movie"),
-        None,
-        None,
-    ]
+    pending = {10, 11, 12}
+
+    def preview(item: MediaItem) -> FileRenameCandidate | None:
+        if not pending:
+            return None
+        return FileRenameCandidate(item, tuple(sorted(pending)), item.title)
+
+    def rename(batch: FileRenameBatch) -> int:
+        pending.difference_update(batch.file_ids)
+        if len(batch.file_ids) > 1:
+            pending.add(11)
+        return 20
+
+    adapter.get_file_rename_candidate.side_effect = preview
+    adapter.start_file_rename.side_effect = rename
     renamarr = Renamarr("test", adapter)
 
-    first_result = renamarr.scan()
-    second_result = renamarr.scan()
+    first = renamarr.scan()
+    assert first.file_renames == WorkSummary(failed=1)
+    assert first.failures[0].item_ids == (1,)
+    assert "file ID [11] still needs renaming" in first.failures[0].message
 
-    assert first_result.file_renames == WorkSummary(success=1)
-    assert second_result.file_renames == WorkSummary(skipped=1)
-    assert first_result.successful
-    assert second_result.successful
-    adapter.start_file_rename.assert_called_once_with(
-        FileRenameBatch((1,), (10, 11, 12), "Movie")
-    )
+    retry = renamarr.scan()
+    assert retry.successful
+    assert retry.file_renames == WorkSummary(success=1)
+
+    final = renamarr.scan()
+    assert final.successful
+    assert final.file_renames == WorkSummary(skipped=1)
+    assert adapter.start_file_rename.call_args_list == [
+        call(FileRenameBatch((1,), (10, 11, 12), "Movie")),
+        call(FileRenameBatch((1,), (11,), "Movie")),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -676,7 +715,7 @@ def test_folder_planning_isolated_failures_and_noops_continue(
 ) -> None:
     unmatched = MediaItem(1, "A", "/missing/A")
     lookup_failed = MediaItem(2, "B", "/root/B")
-    correct = MediaItem(3, "C", "/root/C")
+    correct = MediaItem(3, "C", "/root/C (2026)")
     renamed_a = MediaItem(4, "D", "/root/old-d")
     renamed_b = MediaItem(5, "E", "/root/old-e")
     items = [renamed_b, correct, unmatched, renamed_a, lookup_failed]
@@ -688,7 +727,7 @@ def test_folder_planning_isolated_failures_and_noops_continue(
         if item == lookup_failed:
             raise ArrOperationError("folder lookup failed")
         if item == correct:
-            return "C"
+            return "C (2026)"
         return f"new-{item.title.lower()}"
 
     adapter.get_expected_folder_name.side_effect = expected_folder
