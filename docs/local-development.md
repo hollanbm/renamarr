@@ -75,7 +75,9 @@ After building both channels, you can rerun a single flow with the test name and
 uv run --locked --isolated --only-group docs-test pytest tests/docs -k keyboard --browser firefox
 ```
 
-CI tests the assembled site before uploading it to Pages. Find the JUnit report under `output/playwright/` or download the `docs-tests` artifact from the workflow run within seven days. Failed browser tests retain traces, videos and screenshots. To inspect a trace, run `uv run --locked --isolated --only-group docs-test playwright show-trace` and open the corresponding `trace.zip`.
+CI tests the assembled site before uploading it to Pages. It sends the Playwright JUnit report to Codecov Test Analytics even when tests fail. These results do not affect Python code coverage.
+
+Find the report at `output/playwright/junit.xml` or download the `docs-tests` artifact from the workflow run within seven days. Failed browser tests retain traces, videos and screenshots. To inspect a trace, run `uv run --locked --isolated --only-group docs-test playwright show-trace` and open the corresponding `trace.zip`.
 
 ### Reviewing visual changes
 
