@@ -28,6 +28,7 @@ docs-test = [
   "font-roboto>=0.0.1",
   "pillow>=13.0.0",
   "pytest-playwright>=0.10.0",
+  "pytest-xdist>=3.9.0",
 ]
 test = [
   "pytest>=9.0.1,<10",

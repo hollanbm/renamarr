@@ -16,4 +16,4 @@ Jobs repeat hourly by default. You can [change the interval](https://hollanbm.gi
 
 ## Contributing
 
-See [local development](docs/local-development.md) for setup and testing. Edit the [documentation](docs/index.md) alongside your changes and run `mise run docs` to preview them.
+See [local development](docs/local-development.md) for setup and testing. Edit the [documentation](docs/index.md) alongside your changes. Run `mise run docs` to preview them and `mise run docs-test` to check both channels in Playwright.

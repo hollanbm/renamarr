@@ -58,10 +58,10 @@ description = "Build and validate preview documentation"
 run = "bash scripts/build-docs.sh preview"
 
 [tasks.docs-test]
-description = "Build both documentation channels and test them in headless Chromium"
+description = "Test both documentation channels in Chromium, Firefox and WebKit"
 run = [
   { task = "docs-build" },
   { task = "docs-preview" },
-  "uv run --locked --isolated --only-group docs-test playwright install --only-shell chromium",
-  "uv run --locked --isolated --only-group docs-test pytest tests/docs",
+  "uv run --locked --isolated --only-group docs-test playwright install --only-shell chromium firefox webkit",
+  "uv run --locked --isolated --only-group docs-test pytest tests/docs -n 3 --browser chromium --browser firefox --browser webkit",
 ]

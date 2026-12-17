@@ -57,8 +57,33 @@ Edit the Markdown under `docs/`. Use relative links to other Markdown files. The
 | `mise run docs`         | Serve the current checkout locally with live reload.                                     |
 | `mise run docs-build`   | Check links and build release pages under `site/release/`.                               |
 | `mise run docs-preview` | Build preview pages under `site/preview/` with the warning banner and indexing disabled. |
-| `mise run docs-test`    | Build both channels and run the Playwright tests in headless Chromium.                   |
+| `mise run docs-test`    | Build both channels and run Playwright in Chromium, Firefox and WebKit.                  |
 
 These tasks run Zensical in an isolated uv environment. Both local builds use your working tree. GitHub Actions builds release documentation from the latest stable release and preview documentation from `main`. Pull requests and prereleases run validation only.
 
-The first browser test run downloads Chromium. The suite serves the site on a temporary loopback port and checks navigation, search, channel switching, indexing, theme persistence and copying examples. CI tests the assembled Pages site before upload. The application test suite runs separately and requires no browser.
+### Testing the site
+
+The first test run downloads the three browsers. Each of three pytest workers serves a copy of the site on a temporary loopback port. Browser tests use fresh contexts and block external requests. No running Renamarr instance or credentials are needed. The application tests run separately.
+
+The suite checks links, anchors, navigation, search indexes, channel switches and metadata across both builds. It exercises keyboard and pointer interactions and checks overflow at desktop, tablet and phone widths in all three engines. Chromium also checks clipboard contents, runs automated accessibility checks in both themes and compares screenshots of the preview home and Instances pages.
+
+After building both channels, you can rerun a single flow with the test name and browser of your choice.
+
+```shell
+uv run --locked --isolated --only-group docs-test pytest tests/docs -k keyboard --browser firefox
+```
+
+CI tests the assembled site before uploading it to Pages. Find the JUnit report under `output/playwright/` or download the `docs-tests` artifact from the workflow run within seven days. Failed browser tests retain traces, videos and screenshots. To inspect a trace, run `uv run --locked --isolated --only-group docs-test playwright show-trace` and open the corresponding `trace.zip`.
+
+### Reviewing visual changes
+
+Compare the expected and actual screenshots under `output/playwright/results/`. Snapshots use bundled Roboto, hide the platform scrollbar and replace the changing preview revision. The check compares average colors in 8 × 8 pixel tiles. It flags a change when more than 0.25% of tiles differ by more than 24 in any RGB channel.
+
+For an intentional change, rebuild the preview and regenerate the reference screenshots locally.
+
+```shell
+mise run docs-preview
+UPDATE_DOCS_SNAPSHOTS=1 uv run --locked --isolated --only-group docs-test pytest tests/docs -k test_preview_layout
+```
+
+Review the four PNGs in `tests/docs/snapshots/` before committing them. CI never updates the references.
