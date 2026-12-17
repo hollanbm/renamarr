@@ -9,7 +9,7 @@ Guidance on how to navigate and modify this codebase.
   - ensure all prek checks pass or are skipped (`prek`)
   - Newly added code must keep 100% line and branch coverage.
 - When running ad-hoc Python (inspecting objects, small scripts, etc.), use `uv run python` so the project venv and pinned dependencies are active.
-- Update README.md whenever behaviour or feature changes are introduced.
+- Update the relevant Markdown in docs/ whenever behavior or features change. Keep README.md focused on the introduction, quick start and documentation links. Run `mise run docs-build` and `mise run docs-preview` after documentation changes.
 - Diagnose bugs before patching: avoid speculative “symptom” fixes. When behaviour is unclear, instrument or reproduce minimally to identify the exact cause before landing code changes; prefer root-cause fixes over defensive clean-ups.
 
 ## UV
