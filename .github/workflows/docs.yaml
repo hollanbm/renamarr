@@ -1,0 +1,122 @@
+name: Documentation
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref == 'refs/heads/main' && 'pages' || github.run_id }}
+  queue: max
+
+jobs:
+  # The github-pages environment allows deployments from main but excludes tags.
+  publish-release:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Request a Pages build on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yaml --repo "$GITHUB_REPOSITORY" --ref main
+
+  build:
+    if: github.event_name != 'release' || github.event.release.prerelease
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ github.ref == 'refs/heads/main' && github.ref || github.sha }}
+          path: preview
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select documentation revisions
+        id: sources
+        working-directory: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOOTSTRAP_SHA: ${{ vars.DOCS_BOOTSTRAP_SHA }}
+        run: |
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
+            version=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            revision="refs/tags/$version"
+          else
+            version=$(git rev-parse --short HEAD)
+            revision=HEAD
+          fi
+
+          # 5.0.0 predates Zensical and the new API key sources.
+          if [[ $version == 5.0.0 ]]; then
+            revision=${BOOTSTRAP_SHA:-$(git log --first-parent --diff-filter=A -1 --format=%H -- .github/api-keys-5.0.0.md)}
+          fi
+          git worktree add --detach ../release "$revision"
+          if [[ $version == 5.0.0 ]]; then
+            git -C ../release restore --source=refs/tags/5.0.0 --worktree -- example
+            cp ../release/.github/api-keys-5.0.0.md ../release/docs/configuration/api-keys.md
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          working-directory: release
+          enable-cache: false
+
+      - name: Build release documentation
+        working-directory: release
+        env:
+          DOCS_VERSION: ${{ steps.sources.outputs.version }}
+          OTHER_DOCS: ../preview/docs
+        run: bash scripts/build-docs.sh release
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          working-directory: preview
+          enable-cache: false
+
+      - name: Build preview documentation
+        working-directory: preview
+        env:
+          OTHER_DOCS: ../release/docs
+        run: bash scripts/build-docs.sh preview
+
+      - name: Assemble and check both channels
+        run: |
+          mv release/site/release public
+          mv preview/site/preview public/preview
+          test -s public/search.json
+          test -s public/preview/search.json
+          grep -Fq 'href="https://hollanbm.github.io/renamarr/"' public/index.html
+          grep -Fq 'href="https://hollanbm.github.io/renamarr/preview/"' public/preview/index.html
+          grep -Fq 'content="noindex"' public/preview/index.html
+          if grep -Fq 'content="noindex"' public/index.html; then exit 1; fi
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy both channels
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

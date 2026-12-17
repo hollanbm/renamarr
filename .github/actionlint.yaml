@@ -6,3 +6,6 @@ paths:
   .github/workflows/cleanupImages.yaml:
     ignore:
       - unexpected key "queue" for "concurrency" section
+  .github/workflows/docs.yaml:
+    ignore:
+      - unexpected key "queue" for "concurrency" section
