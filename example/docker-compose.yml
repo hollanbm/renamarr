@@ -10,3 +10,16 @@ services:
     volumes:
       - ./config.yml:/config/config.yml:ro
       # - ./logs:/logs:rw  # If using the log_to_file option, uncomment this line to persist logs to the host machine. **Don't forget to create logs folder first**
+    # To use api_key_file, uncomment both secrets sections for the keys you need.
+    # secrets:
+    #   - sonarr_api_key
+    #   - radarr_api_key
+    #   - radarr_4k_api_key
+
+# secrets:
+#   sonarr_api_key:
+#     file: ${SONARR_API_KEY_FILE:-/path/to/secret/sonarr_api_key}
+#   radarr_api_key:
+#     file: ${RADARR_API_KEY_FILE:-/path/to/secret/radarr_api_key}
+#   radarr_4k_api_key:
+#     file: ${RADARR_4K_API_KEY_FILE:-/path/to/secret/radarr_4k_api_key}

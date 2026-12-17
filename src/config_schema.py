@@ -127,75 +127,48 @@ RENAMARR_SCHEMA = And(
     ),
 )
 
+
+def _service_schema(service: str) -> And:
+    instance = And(
+        {
+            "name": And(
+                lambda s: s is not None,
+                Use(str),
+                lambda s: len(s) > 0,
+                error=f"{service}[].name is a required field",
+            ),
+            "url": And(
+                lambda s: s is not None,
+                Use(str),
+                lambda s: len(s) > 0,
+                error=f"{service}[].url is a required field",
+            ),
+            Optional("api_key"): And(
+                lambda s: s is not None,
+                Use(str),
+                lambda s: s.strip(),
+                error=f"{service}[].api_key must not be blank",
+            ),
+            Optional("api_key_file"): And(
+                str,
+                lambda s: s.strip(),
+                error=f"{service}[].api_key_file must be a non-empty path",
+            ),
+            Optional("renamarr", default=_renamarr_defaults): RENAMARR_SCHEMA,
+        },
+        And(
+            lambda value: ("api_key" in value) != ("api_key_file" in value),
+            error=f"{service}[] requires exactly one of api_key or api_key_file",
+        ),
+        ignore_extra_keys=True,
+    )
+    return And(
+        lambda n: len(n),
+        [instance],
+    )
+
+
 CONFIG_SCHEMA = {
-    Optional(
-        "sonarr",
-        default=[],
-        ignore_extra_keys=True,
-    ): And(
-        lambda n: len(n),
-        [
-            {
-                "name": And(
-                    lambda s: s is not None,
-                    Use(str),
-                    lambda s: len(s) > 0,
-                    error="sonarr[].name is a required field",
-                ),
-                "url": And(
-                    lambda s: s is not None,
-                    Use(str),
-                    lambda s: len(s) > 0,
-                    error="sonarr[].url is a required field",
-                ),
-                "api_key": And(
-                    lambda s: s is not None,
-                    Use(str),
-                    lambda s: len(s) > 0,
-                    error="sonarr[].api_key is a required field",
-                ),
-                Optional(
-                    "renamarr",
-                    default=_renamarr_defaults,
-                    ignore_extra_keys=True,
-                ): RENAMARR_SCHEMA,
-            }
-        ],
-        ignore_extra_keys=True,
-    ),
-    Optional(
-        "radarr",
-        default=[],
-        ignore_extra_keys=True,
-    ): And(
-        lambda n: len(n),
-        [
-            {
-                "name": And(
-                    lambda s: s is not None,
-                    Use(str),
-                    lambda s: len(s) > 0,
-                    error="radarr[].name is a required field",
-                ),
-                "url": And(
-                    lambda s: s is not None,
-                    Use(str),
-                    lambda s: len(s) > 0,
-                    error="radarr[].url is a required field",
-                ),
-                "api_key": And(
-                    lambda s: s is not None,
-                    Use(str),
-                    lambda s: len(s) > 0,
-                    error="radarr[].api_key is a required field",
-                ),
-                Optional(
-                    "renamarr",
-                    default=_renamarr_defaults,
-                    ignore_extra_keys=True,
-                ): RENAMARR_SCHEMA,
-            }
-        ],
-        ignore_extra_keys=True,
-    ),
+    Optional("sonarr", default=[]): _service_schema("sonarr"),
+    Optional("radarr", default=[]): _service_schema("radarr"),
 }

@@ -1,6 +1,7 @@
 import os
 from collections.abc import Generator
 from contextlib import contextmanager
+from pathlib import Path
 from sys import exit
 from time import sleep
 from typing import NoReturn, Protocol
@@ -9,6 +10,7 @@ import schedule
 from dotenv import load_dotenv
 from loguru import logger
 from pyconfigparser import ConfigError, ConfigFileNotFoundError, configparser
+from schema import SchemaError
 
 from config_schema import CONFIG_SCHEMA
 from interval import Interval
@@ -43,6 +45,29 @@ class _ArrInstanceConfig(Protocol):
     url: str
     api_key: str
     renamarr: _RenamarrConfig
+
+
+def _config_error_detail(exc: ConfigError) -> str:
+    # Parser diagnostics can include entire YAML lines or instance dictionaries.
+    match exc.args:
+        case (_, SchemaError() as error):
+            return next(filter(None, error.errors), "Schema validation failed.")
+        case (str(message),) if message.startswith("Environment variable "):
+            return message
+        case _:
+            return "Check the config file syntax."
+
+
+def _resolve_api_key(config: _ArrInstanceConfig, config_dir: Path) -> str:
+    key_file: str | None = getattr(config, "api_key_file", None)
+    if key_file is not None:
+        path = config_dir / key_file
+        key = path.read_text(encoding="utf-8").strip()
+    else:
+        key = config.api_key
+    if not key.strip() or "\n" in key or "\r" in key:
+        raise ValueError("Expected a non-empty, single-line API key.")
+    return key
 
 
 class Main:
@@ -125,15 +150,27 @@ class Main:
             exit(1)
         except ConfigError as exc:
             logger.error(
-                "Unable to parse config file, Please see example config for comparison -- https://github.com/hollanbm/renamarr/blob/main/example/config.yml.example"
+                "Unable to parse config file. {} See https://github.com/hollanbm/renamarr/blob/main/example/config.yml.example",
+                _config_error_detail(exc),
             )
-            logger.error(exc)
             exit(1)
 
         service_configs = (
             (ArrService.SONARR, config.sonarr),
             (ArrService.RADARR, config.radarr),
         )
+        config_directory = Path(config_dir) / "config"
+        for service, configs in service_configs:
+            for index, instance in enumerate(configs):
+                try:
+                    instance.api_key = _resolve_api_key(instance, config_directory)
+                except OSError, ValueError:
+                    logger.error(
+                        f"Invalid API key for {service.value}[{index}]. Check api_key "
+                        "or supply a readable UTF-8 api_key_file with one non-empty key."
+                    )
+                    exit(1)
+
         for service, configs in service_configs:
             instance_config: _ArrInstanceConfig
             for instance_config in configs:
