@@ -59,7 +59,9 @@ Edit the Markdown under `docs/`. Use relative links to other Markdown files. The
 | `mise run docs-preview` | Build preview pages under `site/preview/` with the warning banner and indexing disabled. |
 | `mise run docs-test`    | Build both channels and run Playwright in Chromium, Firefox and WebKit.                  |
 
-These tasks run Zensical in an isolated uv environment. Both local builds use your working tree. GitHub Actions builds release documentation from the latest stable release and preview documentation from `main`. Pull requests and prereleases run validation only.
+These tasks run Zensical in an isolated uv environment. Both local builds use your working tree. Pull requests and prereleases run validation only.
+
+GitHub Pages publication starts with the first stable release that includes `scripts/build-docs.sh`. Until then, pushes to `main` build and test both channels from the same checkout without publishing. After launch, pushes to `main` and stable releases publish both channels together. Release documentation comes from the latest stable tag and preview documentation comes from `main`.
 
 ### Testing the site
 

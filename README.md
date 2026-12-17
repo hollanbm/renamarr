@@ -4,6 +4,8 @@
 
 Renamarr keeps existing series and movies in sync with your Sonarr and Radarr naming rules. It can refresh media information after transcoding, rename files and folders, and verify the results across multiple instances.
 
+The documentation site launches with v5.1.0. You can also [browse the guides in this repository](docs/index.md).
+
 **[Release documentation](https://hollanbm.github.io/renamarr/)** · [Preview for main](https://hollanbm.github.io/renamarr/preview/) · [Configuration](https://hollanbm.github.io/renamarr/configuration/) · [Troubleshooting](https://hollanbm.github.io/renamarr/operations/troubleshooting/)
 
 ## Quick start with Docker
