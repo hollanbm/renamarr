@@ -2,6 +2,7 @@ config.yml
 secrets/
 .prek-home/
 junit.xml
+/output/playwright/
 
 # Created by https://www.toptal.com/developers/gitignore/api/macos,linux,python,pycharm+all,visualstudiocode
 # Edit at https://www.toptal.com/developers/gitignore?templates=macos,linux,python,pycharm+all,visualstudiocode
@@ -282,7 +283,7 @@ venv.bak/
 # Rope project settings
 .ropeproject
 
-# mkdocs documentation
+# Zensical documentation
 /site
 
 # mypy

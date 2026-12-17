@@ -100,7 +100,7 @@ jobs:
           enable-cache: true
 
       - name: Install type-check dependencies
-        run: uv sync --locked --group dev --group test
+        run: uv sync --locked --group dev --group test --group docs-test
 
       - name: Type check with ty
         run: uv run --no-sync ty check --output-format=github .

@@ -44,3 +44,24 @@ run = "uv audit --frozen --preview-features audit-command"
 [tasks.docker-build]
 description = "Build the Docker image with Compose"
 run = "docker compose build"
+
+[tasks.docs]
+description = "Serve the documentation with live reload"
+run = "uv run --locked --isolated --only-group docs zensical serve"
+
+[tasks.docs-build]
+description = "Build and validate release documentation"
+run = "bash scripts/build-docs.sh release"
+
+[tasks.docs-preview]
+description = "Build and validate preview documentation"
+run = "bash scripts/build-docs.sh preview"
+
+[tasks.docs-test]
+description = "Test both documentation channels in Chromium, Firefox and WebKit"
+run = [
+  { task = "docs-build" },
+  { task = "docs-preview" },
+  "uv run --locked --isolated --only-group docs-test playwright install --only-shell chromium firefox webkit",
+  "uv run --locked --isolated --only-group docs-test pytest tests/docs -n 3 --browser chromium --browser firefox --browser webkit",
+]

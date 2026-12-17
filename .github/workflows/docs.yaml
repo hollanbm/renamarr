@@ -1,0 +1,153 @@
+name: Documentation
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref == 'refs/heads/main' && 'pages' || github.run_id }}
+  queue: max
+
+jobs:
+  # The github-pages environment allows deployments from main but excludes tags.
+  publish-release:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Request a Pages build on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yaml --repo "$GITHUB_REPOSITORY" --ref main
+
+  build:
+    if: github.event_name != 'release' || github.event.release.prerelease
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.sources.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ github.ref == 'refs/heads/main' && github.ref || github.sha }}
+          path: preview
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select documentation revisions
+        id: sources
+        working-directory: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          revision=HEAD
+          version=$(git rev-parse --short HEAD)
+          publish=false
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            build_script=$(git ls-tree --name-only "refs/tags/$tag" -- scripts/build-docs.sh)
+            if [[ -n $build_script ]]; then
+              revision="refs/tags/$tag"
+              version=$tag
+              publish=true
+            fi
+          fi
+
+          git worktree add --detach ../release "$revision"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          working-directory: release
+          enable-cache: false
+
+      - name: Build release documentation
+        working-directory: release
+        env:
+          DOCS_VERSION: ${{ steps.sources.outputs.version }}
+          OTHER_DOCS: ../preview/docs
+        run: bash scripts/build-docs.sh release
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          working-directory: preview
+          enable-cache: false
+
+      - name: Build preview documentation
+        working-directory: preview
+        env:
+          OTHER_DOCS: ../release/docs
+        run: bash scripts/build-docs.sh preview
+
+      - name: Assemble both channels
+        run: |
+          mv release/site/release public
+          mv preview/site/preview public/preview
+
+      - name: Test the Pages artifact in Chromium, Firefox and WebKit
+        working-directory: preview
+        shell: bash
+        env:
+          DOCS_SITE: ../public
+          DOCS_RELEASE_EXAMPLES: ../release/example
+          RELEASE_VERSION: ${{ steps.sources.outputs.version }}
+        run: |
+          uv run --locked --isolated --only-group docs-test playwright install --with-deps --only-shell chromium firefox webkit
+          mkdir -p output/playwright
+          {
+            echo "preview $(git rev-parse HEAD)"
+            echo "release $RELEASE_VERSION $(git -C ../release rev-parse HEAD)"
+            uv run --locked --isolated --only-group docs-test playwright --version
+            uv run --locked --isolated --only-group docs-test playwright install --list
+            uv run --locked --isolated --only-group docs-test pytest tests/docs -v -n 3 \
+              --browser chromium --browser firefox --browser webkit
+          } 2>&1 | tee output/playwright/run.log
+
+      - name: Save documentation test reports and failure artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: docs-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: preview/output/playwright/
+          retention-days: 7
+
+      - name: Upload Playwright test results to Codecov
+        if: ${{ !cancelled() && hashFiles('preview/output/playwright/junit.xml') != '' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7
+        with:
+          working-directory: preview
+          token: ${{ secrets.CODECOV_TOKEN }}
+          report_type: test_results
+          disable_search: true
+          files: ./output/playwright/junit.xml
+          fail_ci_if_error: true
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        if: steps.sources.outputs.publish == 'true'
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy both channels
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

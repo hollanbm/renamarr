@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {{ super() }}
+  <style>
+    [data-md-color-scheme="default"] .md-nav__link--active .md-ellipsis { color: #3549bc; }
+    [data-md-color-scheme="slate"] .md-nav__link--active .md-ellipsis { color: #91a3ff; }
+  </style>
+  {% if config.extra.channel == "preview" %}
+    <meta name="robots" content="noindex">
+  {% endif %}
+{% endblock %}
+
+{% block announce %}
+  {% set path = page.url if page.url in config.extra.other_pages else "" %}
+  {% if config.extra.channel == "preview" %}
+    <strong>Preview · {{ config.extra.revision | e }}</strong>
+    Use the <code>main</code> image for unreleased features.
+    <a href="/renamarr/{{ path | e }}">View release</a>
+  {% elif config.extra.channel == "release" %}
+    <strong>Release · {{ config.extra.revision | e }}</strong>
+    <a href="/renamarr/preview/{{ path | e }}">View preview</a>
+  {% else %}
+    Local documentation
+  {% endif %}
+{% endblock %}

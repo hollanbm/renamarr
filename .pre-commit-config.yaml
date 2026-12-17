@@ -24,7 +24,7 @@ repos:
     rev: v0.0.113
     hooks:
       - id: ty
-        entry: uv run --frozen --group dev --group test ty check
+        entry: uv run --frozen --group dev --group test --group docs-test ty check
         language: system
         args:
           - --fix

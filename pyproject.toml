@@ -19,6 +19,17 @@ dev = [
   "ruff==0.17.7",
   "ty==0.0.113",
 ]
+docs = [
+  "zensical>=0.1.6",
+]
+docs-test = [
+  "axe-playwright-python>=0.1.10",
+  "beautifulsoup4>=4.15.0",
+  "font-roboto>=0.0.1",
+  "pillow>=13.0.0",
+  "pytest-playwright>=0.10.0",
+  "pytest-xdist>=3.9.0",
+]
 test = [
   "pytest>=9.0.1,<10",
   "pytest-cov>=7.0.0,<8",
@@ -47,6 +58,7 @@ replace-imports-with-any = ["schema.**"]
 pythonpath = ["./src"]
 testpaths = ["./tests", "./tests/models"]
 addopts = [
+  "--ignore=tests/docs",
   "--cov=src",
   "--cov-branch",
   "--cov-fail-under=100",

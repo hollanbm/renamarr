@@ -1,0 +1,24 @@
+# Configuration
+
+Renamarr reads `config/config.yml` relative to `CONFIG_DIR` at startup. The supplied Compose files mount it read-only at `/config/config.yml`. For [local development](../local-development.md), the repository root is the base directory.
+
+Start with one instance and add only the options you need. Replace the example URL and key before starting the container.
+
+```yaml
+sonarr:
+  - name: tv
+    url: https://sonarr.example.org
+    api_key: not-a-real-api-key
+    renamarr:
+      enabled: true
+```
+
+| Section                               | What you can configure                                         |
+| ------------------------------------- | -------------------------------------------------------------- |
+| [Instances](instances.md)             | Sonarr and Radarr connections, enabled jobs and rename options |
+| [API keys](api-keys.md)               | Authentication for each instance                               |
+| [Scheduling](scheduling.md)           | Recurring intervals and one-off jobs                           |
+| [Command polling](command-polling.md) | How long to wait for each service command                      |
+| [Logging](logging.md)                 | Log levels, file locations, rotation and retention             |
+
+For complete examples, see [recurring jobs](../getting-started/installation.md) and [external scheduling](../getting-started/external-scheduler.md).
