@@ -123,6 +123,7 @@ def test_starts_media_analysis_and_maps_command_status(
     command_api = radarr_apis["CommandApi"]
     command_api.create_command.return_value = CommandResource(id=17)
     command_api.get_command_by_id.side_effect = [
+        CommandResource(status=RadarrCommandStatus.QUEUED),
         CommandResource(status=RadarrCommandStatus.STARTED),
         CommandResource(
             status=RadarrCommandStatus.COMPLETED,
@@ -136,6 +137,7 @@ def test_starts_media_analysis_and_maps_command_status(
 
     assert adapter.start_media_analysis() == 17
     assert adapter.get_command_status(17) == CommandStatus(False, False)
+    assert adapter.get_command_status(17) == CommandStatus(False, False)
     assert adapter.get_command_status(17) == CommandStatus(True, False)
     assert adapter.get_command_status(17) == CommandStatus(True, True)
     command_api.create_command.assert_called_once()
@@ -144,11 +146,7 @@ def test_starts_media_analysis_and_maps_command_status(
         "name": "RescanMovie",
         "priority": "high",
     }
-    assert command_api.get_command_by_id.call_args_list == [
-        call(17),
-        call(17),
-        call(17),
-    ]
+    assert command_api.get_command_by_id.call_args_list == [call(17)] * 4
 
 
 def test_maps_and_combines_file_rename_previews(
@@ -555,11 +553,19 @@ def test_move_snapshot_errors_prevent_identification(
     response = ApiException(reason="request failed") if failure == "request" else broken
     snapshot.side_effect = [response] if stage == "before" else [good, response]
 
-    with pytest.raises(ArrOperationError):
+    expected_error = {
+        "http": "List Radarr folder move commands failed:.*500",
+        "request": "(?s)List Radarr folder move commands failed:.*request failed",
+        "read": "(?s)List Radarr folder move commands failed:.*read failed",
+        "invalid": "Invalid folder move command-list response",
+        "missing": "Expected one matching BulkMoveMovie command, found 0",
+        "ambiguous": "Expected one matching BulkMoveMovie command, found 2",
+    }[failure]
+    with pytest.raises(ArrOperationError, match=expected_error):
         adapter.move_folder(batch)
 
     editor = radarr_apis["MovieEditorApi"].put_movie_editor
-    if stage == "before" and failure not in {"missing", "ambiguous"}:
+    if stage == "before":
         editor.assert_not_called()
     else:
         editor.assert_called_once()
