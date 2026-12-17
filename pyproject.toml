@@ -22,6 +22,9 @@ dev = [
 docs = [
   "zensical>=0.1.6",
 ]
+docs-test = [
+  "pytest-playwright>=0.10.0",
+]
 test = [
   "pytest>=9.0.1,<10",
   "pytest-cov>=7.0.0,<8",
@@ -50,6 +53,7 @@ replace-imports-with-any = ["schema.**"]
 pythonpath = ["./src"]
 testpaths = ["./tests", "./tests/models"]
 addopts = [
+  "--ignore=tests/docs",
   "--cov=src",
   "--cov-branch",
   "--cov-fail-under=100",

@@ -1,0 +1,3 @@
+[pytest]
+addopts = ["--import-mode=importlib", "--output=site/test-results"]
+filterwarnings = ["error"]

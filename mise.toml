@@ -56,3 +56,12 @@ run = "bash scripts/build-docs.sh release"
 [tasks.docs-preview]
 description = "Build and validate preview documentation"
 run = "bash scripts/build-docs.sh preview"
+
+[tasks.docs-test]
+description = "Build both documentation channels and test them in headless Chromium"
+run = [
+  { task = "docs-build" },
+  { task = "docs-preview" },
+  "uv run --locked --isolated --only-group docs-test playwright install --only-shell chromium",
+  "uv run --locked --isolated --only-group docs-test pytest tests/docs",
+]
