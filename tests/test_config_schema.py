@@ -162,8 +162,11 @@ def test_required_service_fields_reject_missing_values(
 
 @pytest.mark.parametrize("service", ["sonarr", "radarr"])
 @pytest.mark.parametrize("field", ["name", "url", "api_key"])
-def test_required_service_fields_reject_empty_values(service: str, field: str) -> None:
-    instance_config = minimal_instance_config() | {field: ""}
+@pytest.mark.parametrize("value", ["", None], ids=["empty", "null"])
+def test_required_service_fields_reject_empty_values(
+    service: str, field: str, value: str | None
+) -> None:
+    instance_config = minimal_instance_config() | {field: value}
 
     with pytest.raises(SchemaError):
         validate_config({service: [instance_config]})
@@ -420,7 +423,7 @@ def test_schedule_rejects_invalid_interval_components_when_disabled(
 
 
 @pytest.mark.parametrize("service", ["sonarr", "radarr"])
-def test_omitted_command_polling_receives_defaults(service: str) -> None:
+def test_enabling_renamarr_alone_preserves_defaults(service: str) -> None:
     instance_config: dict[str, object] = minimal_instance_config() | {
         "renamarr": {"enabled": True}
     }
@@ -428,9 +431,11 @@ def test_omitted_command_polling_receives_defaults(service: str) -> None:
     validated = validate_config({service: [instance_config]})
     renamarr_config = _renamarr_config(validated, service)
 
-    assert renamarr_config["command_polling"] == (
-        CommandPollingSettings(timeout_seconds=120, check_interval_seconds=3)
-    )
+    assert renamarr_config["enabled"] is True
+    assert renamarr_config["analyze_files"] is False
+    assert renamarr_config["rename_folders"] is False
+    assert renamarr_config["log_to_file"] is False
+    assert renamarr_config["command_polling"] == CommandPollingSettings(120, 3)
 
 
 @pytest.mark.parametrize("service", ["sonarr", "radarr"])
