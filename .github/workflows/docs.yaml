@@ -90,16 +90,19 @@ jobs:
           OTHER_DOCS: ../release/docs
         run: bash scripts/build-docs.sh preview
 
-      - name: Assemble and check both channels
+      - name: Assemble both channels
         run: |
           mv release/site/release public
           mv preview/site/preview public/preview
-          test -s public/search.json
-          test -s public/preview/search.json
-          grep -Fq 'href="https://hollanbm.github.io/renamarr/"' public/index.html
-          grep -Fq 'href="https://hollanbm.github.io/renamarr/preview/"' public/preview/index.html
-          grep -Fq 'content="noindex"' public/preview/index.html
-          if grep -Fq 'content="noindex"' public/index.html; then exit 1; fi
+
+      - name: Test the Pages artifact in Chromium
+        working-directory: preview
+        env:
+          DOCS_SITE: ../public
+          DOCS_RELEASE_EXAMPLES: ../release/example
+        run: |
+          uv run --locked --isolated --only-group docs-test playwright install --with-deps --only-shell chromium
+          uv run --locked --isolated --only-group docs-test pytest tests/docs
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
         if: github.ref == 'refs/heads/main'

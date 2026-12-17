@@ -57,5 +57,8 @@ Edit the Markdown under `docs/`. Use relative links to other Markdown files. The
 | `mise run docs`         | Serve the current checkout locally with live reload.                                     |
 | `mise run docs-build`   | Check links and build release pages under `site/release/`.                               |
 | `mise run docs-preview` | Build preview pages under `site/preview/` with the warning banner and indexing disabled. |
+| `mise run docs-test`    | Build both channels and run the Playwright tests in headless Chromium.                   |
 
 These tasks run Zensical in an isolated uv environment. Both local builds use your working tree. GitHub Actions builds release documentation from the latest stable release and preview documentation from `main`. Pull requests and prereleases run validation only.
+
+The first browser test run downloads Chromium. The suite serves the site on a temporary loopback port and checks navigation, search, channel switching, indexing, theme persistence and copying examples. CI tests the assembled Pages site before upload. The application test suite runs separately and requires no browser.
