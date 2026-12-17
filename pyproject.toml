@@ -17,7 +17,7 @@ dependencies = [
 [dependency-groups]
 dev = [
   "ruff==0.17.7",
-  "ty==0.0.113",
+  "ty==1.0.0",
 ]
 docs = [
   "zensical>=0.1.6",
