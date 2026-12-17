@@ -1,12 +1,12 @@
-# Local Setup
+# Local development
 
 ## Requirements
 
-- [mise 2026.8.2 or newer](https://mise.jdx.dev/)
+- [mise 2026.12.7 or newer](https://mise.jdx.dev/)
 - A Docker-compatible runtime for building the container image (optional)
 - Dependency locking is configured for macOS and Linux environments only
 
-You will need to create `config.yml` in the [config](../config/) folder in the root of the repo.
+You will need to create `config.yml` in the `config/` folder in the root of the repo.
 
 ```shell
 mise install
@@ -24,17 +24,17 @@ uv run python src/main.py
 
 ## python-dotenv
 
-renamarr automatically loads `.env.local` file at startup when one is present.
+Renamarr loads `.env.local` at startup when present.
 
 The following variables are set in the included `.env.local`.
 
-| Variable        | Value      | Purpose                                                                      |
-| --------------- | ---------- | ---------------------------------------------------------------------------- |
-| `CONFIG_DIR`    | `./config` | Uses the repo-local `config/` directory so local `config.yml` is discovered. |
-| `LOG_LEVEL`     | `DEBUG`    | Enables verbose local logging.                                               |
-| `LOG_DIR`       | `./logs`   | Writes local log files to the repo-local `logs/` directory.                  |
-| `LOG_ROTATION`  | `00:00`    | Rotates log files daily at midnight.                                         |
-| `LOG_RETENTION` | `7 days`   | Retains rotated log files for seven days.                                    |
+| Variable        | Value    | Purpose                                                       |
+| --------------- | -------- | ------------------------------------------------------------- |
+| `CONFIG_DIR`    | `./`     | Look for `config/config.yml` relative to the repository root. |
+| `LOG_LEVEL`     | `DEBUG`  | Enables verbose local logging.                                |
+| `LOG_DIR`       | `./logs` | Writes local log files to the repo-local `logs/` directory.   |
+| `LOG_ROTATION`  | `00:00`  | Rotates log files daily at midnight.                          |
+| `LOG_RETENTION` | `7 days` | Retains rotated log files for seven days.                     |
 
 ## direnv
 
@@ -42,8 +42,20 @@ The following variables are set in the included `.env.local`.
 direnv allow
 ```
 
-The included `.envrc` sets:
+The included `.envrc` sets the following variable.
 
-| Variable      | Value                   | Purpose                                                                           |
-| ------------- | ----------------------- | --------------------------------------------------------------------------------- |
-| `BRANCH_NAME` | current git branch name | used for image tag when building with [docker-compose.yml](../docker-compose.yml) |
+| Variable      | Value                   | Purpose                                                     |
+| ------------- | ----------------------- | ----------------------------------------------------------- |
+| `BRANCH_NAME` | current git branch name | used for image tag when building with `docker-compose.yaml` |
+
+## Documentation
+
+Edit the Markdown under `docs/`. Use relative links to other Markdown files. The installation guides include the tracked files under `example/` at build time. Edit those files to change the examples.
+
+| Task                    | Result                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `mise run docs`         | Serve the current checkout locally with live reload.                                     |
+| `mise run docs-build`   | Check links and build release pages under `site/release/`.                               |
+| `mise run docs-preview` | Build preview pages under `site/preview/` with the warning banner and indexing disabled. |
+
+These tasks run Zensical in an isolated uv environment. Both local builds use your working tree. GitHub Actions builds release documentation from the latest stable release and preview documentation from `main`. Pull requests and prereleases run validation only.
