@@ -1,3 +1,9 @@
 [pytest]
-addopts = ["--import-mode=importlib", "--output=site/test-results"]
+addopts = [
+  "--import-mode=importlib",
+  "--output=output/playwright/results",
+  "--tracing=retain-on-failure",
+  "--screenshot=only-on-failure",
+  "--video=retain-on-failure",
+]
 filterwarnings = ["error"]
