@@ -1,47 +1,11 @@
 import os
 import re
-from collections.abc import Iterator
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from shutil import copytree
-from threading import Thread
 
 import pytest
 from playwright.sync_api import Page, expect
 
-
-@pytest.fixture(scope="session")
-def base_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    root = tmp_path_factory.mktemp("pages")
-    project = root / "renamarr"
-    if artifact := os.getenv("DOCS_SITE"):
-        project.symlink_to(Path(artifact).resolve(), target_is_directory=True)
-    else:
-        copytree("site/release", project)
-        (project / "preview").symlink_to(
-            Path("site/preview").resolve(), target_is_directory=True
-        )
-
-    handler = partial(SimpleHTTPRequestHandler, directory=root)
-    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
-        thread = Thread(target=server.serve_forever)
-        thread.start()
-        try:
-            yield f"http://127.0.0.1:{server.server_port}"
-        finally:
-            server.shutdown()
-            thread.join()
-
-
-@pytest.fixture(autouse=True)
-def local_requests_only(page: Page) -> None:
-    page.route(re.compile(r"^https?://(?!127\.0\.0\.1:)"), lambda route: route.abort())
-
-
-@pytest.fixture(params=["/renamarr/", "/renamarr/preview/"], ids=["release", "preview"])
-def channel(request: pytest.FixtureRequest) -> str:
-    return request.param
+pytestmark = pytest.mark.usefixtures("checked_page")
 
 
 @pytest.mark.parametrize(
@@ -109,6 +73,7 @@ def test_mobile_menu_opens_an_installation_guide(page: Page, channel: str) -> No
     ("guide", "folder"),
     [("installation", ""), ("external-scheduler", "external-scheduler")],
 )
+@pytest.mark.only_browser("chromium")
 def test_guide_copies_exact_configuration_and_compose_examples(
     page: Page, channel: str, guide: str, folder: str
 ) -> None:

@@ -23,6 +23,10 @@ docs = [
   "zensical>=0.1.6",
 ]
 docs-test = [
+  "axe-playwright-python>=0.1.10",
+  "beautifulsoup4>=4.15.0",
+  "font-roboto>=0.0.1",
+  "pillow>=13.0.0",
   "pytest-playwright>=0.10.0",
 ]
 test = [
