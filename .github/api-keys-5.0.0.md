@@ -1,6 +1,6 @@
 # API keys
 
-Renamarr 5.0.0 requires a nonempty `api_key` string directly in each Sonarr and Radarr instance, including disabled instances. Replace the placeholder with the key from that service's settings.
+Renamarr 5.0.0 requires a nonempty `api_key` string directly in each Sonarr and Radarr instance, including disabled instances. Replace the placeholder with the key from that service's settings. This release supports inline keys only.
 
 ```yaml
 sonarr:

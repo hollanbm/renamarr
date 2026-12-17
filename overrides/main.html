@@ -2,6 +2,10 @@
 
 {% block extrahead %}
   {{ super() }}
+  <style>
+    [data-md-color-scheme="default"] .md-nav__link--active .md-ellipsis { color: #3549bc; }
+    [data-md-color-scheme="slate"] .md-nav__link--active .md-ellipsis { color: #91a3ff; }
+  </style>
   {% if config.extra.channel == "preview" %}
     <meta name="robots" content="noindex">
   {% endif %}

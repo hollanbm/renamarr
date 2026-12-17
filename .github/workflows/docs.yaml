@@ -58,7 +58,7 @@ jobs:
 
           # 5.0.0 predates Zensical and the new API key sources.
           if [[ $version == 5.0.0 ]]; then
-            revision=${BOOTSTRAP_SHA:-$(git log --first-parent --diff-filter=A -1 --format=%H -- .github/api-keys-5.0.0.md)}
+            revision=${BOOTSTRAP_SHA:-$(git log --first-parent -1 --format=%H -- .github/api-keys-5.0.0.md)}
           fi
           git worktree add --detach ../release "$revision"
           if [[ $version == 5.0.0 ]]; then
