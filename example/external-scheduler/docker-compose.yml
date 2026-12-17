@@ -10,3 +10,13 @@ services:
     volumes:
       - ./config.yml:/config/config.yml:ro
       # - ./logs:/logs:rw  # Create this directory before enabling persistent file logs.
+    # To use api_key_file, uncomment both secrets sections for the keys you need.
+    # secrets:
+    #   - sonarr_api_key
+    #   - radarr_api_key
+
+# secrets:
+#   sonarr_api_key:
+#     file: ${SONARR_API_KEY_FILE:-/path/to/secret/sonarr_api_key}
+#   radarr_api_key:
+#     file: ${RADARR_API_KEY_FILE:-/path/to/secret/radarr_api_key}

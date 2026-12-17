@@ -149,7 +149,7 @@ def test_present_empty_service_list_is_rejected(service: str) -> None:
 
 
 @pytest.mark.parametrize("service", ["sonarr", "radarr"])
-@pytest.mark.parametrize("field", ["name", "url", "api_key"])
+@pytest.mark.parametrize("field", ["name", "url"])
 def test_required_service_fields_reject_missing_values(
     service: str, field: str
 ) -> None:
@@ -158,6 +158,27 @@ def test_required_service_fields_reject_missing_values(
 
     with pytest.raises(SchemaError):
         validate_config({service: [instance_config]})
+
+
+@pytest.mark.parametrize("service", ["sonarr", "radarr"])
+@pytest.mark.parametrize(
+    "sources",
+    [
+        {},
+        {"api_key": "synthetic", "api_key_file": "/run/secrets/key"},
+        {"api_key": "  "},
+        {"api_key_file": "  "},
+        {"api_key_file": 123},
+    ],
+)
+def test_instance_requires_one_valid_api_key_source(
+    service: str, sources: dict[str, object]
+) -> None:
+    instance = minimal_instance_config()
+    del instance["api_key"]
+
+    with pytest.raises(SchemaError, match="api_key"):
+        validate_config({service: [instance | sources]})
 
 
 @pytest.mark.parametrize("service", ["sonarr", "radarr"])

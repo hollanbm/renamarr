@@ -1,4 +1,5 @@
 config.yml
+secrets/
 .prek-home/
 junit.xml
 

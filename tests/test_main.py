@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from loguru import logger
-from pyconfigparser import Config, ConfigError, ConfigFileNotFoundError, configparser
+from pyconfigparser import Config, ConfigFileNotFoundError, configparser
 from pytest_mock import MockerFixture
 from schedule import Job, clear, get_jobs
 
@@ -168,6 +168,118 @@ class TestMain:
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
+
+    def test_resolves_api_keys_per_instance_before_running_jobs(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
+        directory = tmp_path / "config"
+        directory.mkdir()
+        (directory / "movies").write_text("  synthetic-movies\r\n", encoding="utf-8")
+        tv_path = tmp_path / "tv"
+        tv_path.write_text("synthetic-tv\n", encoding="utf-8")
+        (directory / "config.yml").write_text(
+            """sonarr:
+  - name: tv
+    url: https://tv.test
+    api_key_file: ${TEST_TV_FILE}
+    renamarr: &once {enabled: true, schedule: {enabled: false}}
+  - name: anime
+    url: https://anime.test
+    api_key: ${TEST_ANIME_KEY}
+    renamarr: *once
+radarr:
+  - name: movies
+    url: https://movies.test
+    api_key_file: movies
+    renamarr: *once
+  - name: movies-4k
+    url: https://movies-4k.test
+    api_key: $TEST_MOVIES_4K_KEY
+    renamarr: *once
+""",
+            encoding="utf-8",
+        )
+        mocker.patch.dict(
+            os.environ,
+            {
+                "CONFIG_DIR": str(tmp_path),
+                "TEST_TV_FILE": str(tv_path),
+                "TEST_ANIME_KEY": "synthetic-anime",
+                "TEST_MOVIES_4K_KEY": "synthetic-4k",
+            },
+        )
+        create_adapter = mocker.patch("main.create_arr_adapter")
+        mocker.patch("main.Renamarr")
+
+        Main().start()
+
+        assert [call.kwargs["api_key"] for call in create_adapter.call_args_list] == [
+            "synthetic-tv",
+            "synthetic-anime",
+            "synthetic-movies",
+            "synthetic-4k",
+        ]
+
+    @pytest.mark.parametrize(
+        ("source", "content", "expected"),
+        [
+            ("api_key: ${TEST_UNSET_KEY}", None, "TEST_UNSET_KEY"),
+            ("api_key: $TEST_BLANK_KEY", None, "radarr[0]"),
+            ("api_key_file: secret", None, "radarr[0]"),
+            ("api_key_file: secret", b" \n", "radarr[0]"),
+            ("api_key_file: secret", b"synthetic-hidden\xff", "radarr[0]"),
+            ("api_key_file: secret", b"synthetic-hidden\nsecond", "radarr[0]"),
+            ("api_key_file: secret", b"synthetic-hidden\rsecond", "radarr[0]"),
+            (
+                "api_key: synthetic-hidden\n    api_key_file: secret",
+                None,
+                "exactly one",
+            ),
+            ("api_key: [synthetic-hidden", None, "syntax"),
+        ],
+    )
+    def test_invalid_credentials_stop_all_jobs_without_logging_config(
+        self,
+        tmp_path: Path,
+        mocker: MockerFixture,
+        mock_loguru_error: MagicMock,
+        source: str,
+        content: bytes | None,
+        expected: str,
+    ) -> None:
+        directory = tmp_path / "config"
+        directory.mkdir()
+        (directory / "config.yml").write_text(
+            f"""sonarr:
+  - name: tv
+    url: https://tv.test
+    api_key: synthetic-hidden
+    renamarr: {{enabled: true, schedule: {{enabled: false}}}}
+radarr:
+  - name: movies
+    url: https://movies.test
+    {source}
+""",
+            encoding="utf-8",
+        )
+        if content is not None:
+            (directory / "secret").write_bytes(content)
+        mocker.patch.dict(
+            os.environ,
+            {"CONFIG_DIR": str(tmp_path), "TEST_BLANK_KEY": "  "},
+            clear=True,
+        )
+        create_adapter = mocker.patch("main.create_arr_adapter")
+
+        with pytest.raises(SystemExit) as excinfo:
+            Main().start()
+
+        assert excinfo.value.code == 1
+        create_adapter.assert_not_called()
+        assert not get_jobs()
+        errors = str(mock_loguru_error.call_args_list)
+        assert expected in errors
+        assert "synthetic-hidden" not in errors
 
     def test_init_loads_dotenv_before_configuring_logging(
         self, mocker: MockerFixture
@@ -506,20 +618,6 @@ class TestMain:
             mocker.call(warning_message),
             mocker.call(warning_message),
         ]
-
-    def test_config_parser_error(self, mock_loguru_error, capsys, mocker) -> None:
-        exception = ConfigError("BOOM!")
-        mocker.patch("pyconfigparser.configparser.get_config").side_effect = exception
-
-        with pytest.raises(SystemExit) as excinfo:
-            Main().start()
-
-        mock_loguru_error.assert_called_with(exception)
-        assert excinfo.value.code == 1
-
-        mock_loguru_error.assert_any_call(
-            "Unable to parse config file, Please see example config for comparison -- https://github.com/hollanbm/renamarr/blob/main/example/config.yml.example"
-        )
 
     def test_config_file_not_found_error(
         self, mock_loguru_error, capsys, mocker
