@@ -70,6 +70,19 @@ def test_mobile_menu_opens_an_installation_guide(page: Page, channel: str) -> No
     ).to_be_visible()
 
 
+def test_mobile_table_can_scroll_to_the_last_column(page: Page, channel: str) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{channel}configuration/instances/")
+    table = page.get_by_role("table").first
+    field = table.get_by_role("columnheader", name="Field")
+    purpose = table.get_by_role("columnheader", name="Purpose")
+    expect(field).to_be_in_viewport(ratio=0.95)
+    field.hover()
+    page.mouse.wheel(600, 0)
+    expect(purpose).to_be_in_viewport(ratio=0.95)
+    assert page.evaluate("window.scrollX") == 0
+
+
 @pytest.mark.parametrize(
     ("guide", "folder"),
     [("installation", ""), ("external-scheduler", "external-scheduler")],
