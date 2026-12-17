@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from sys import stderr
 from unittest.mock import MagicMock
 
 import pytest
@@ -23,3 +25,11 @@ def mock_loguru_info(mocker: MockerFixture) -> MagicMock:
 @pytest.fixture
 def mock_loguru_warning(mocker: MockerFixture) -> MagicMock:
     return mocker.patch.object(logger, "warning")
+
+
+@pytest.fixture
+def restore_default_logger() -> Iterator[None]:
+    yield
+    logger.remove()
+    logger.configure(extra={}, patcher=None)
+    logger.add(stderr)

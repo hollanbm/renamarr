@@ -12,24 +12,22 @@ from pytest_mock import MockerFixture
 from schedule import Job, clear, get_jobs
 
 from config_schema import CONFIG_SCHEMA
+from interval import Interval
 from main import Main
 from renamarr.adapter_factory import ArrService
 from renamarr.healthcheck.health_reporter import HealthReporter
 from renamarr.logging_config import LoggingConfigurator
 from renamarr.models.command import CommandPollingSettings
+from renamarr.models.media import MediaItem
 from renamarr.protocols import ArrAdapter
 
 # disable config caching
 configparser.hold_an_instance = False
 
 
-class _IntervalConfig(Protocol):
-    total_minutes: int
-
-
 class _ScheduleConfig(Protocol):
     enabled: bool
-    interval: _IntervalConfig
+    interval: Interval
 
 
 class _RenamarrConfig(Protocol):
@@ -131,7 +129,10 @@ class TestMain:
     renamarr:
       enabled: true
       analyze_files: true
-      rename_folders: true
+      rename_folders: false
+      command_polling:
+        timeout_seconds: 45
+        check_interval_seconds: 5
       schedule:
         enabled: false
 """,
@@ -162,8 +163,8 @@ class TestMain:
             name="absolute-sonarr",
             adapter=adapter,
             analyze_files=True,
-            rename_folders=True,
-            command_polling=CommandPollingSettings(),
+            rename_folders=False,
+            command_polling=CommandPollingSettings(45, 5),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -202,28 +203,33 @@ class TestMain:
         assert sleep.call_args_list == [mocker.call(1), mocker.call(1)]
 
     @pytest.mark.parametrize("service", [ArrService.SONARR, ArrService.RADARR])
-    def test_log_to_file_configures_instance_sink(
-        self, config: Config, service: ArrService, mocker: MockerFixture
+    def test_log_to_file_captures_the_initial_scan_for_its_instance(
+        self,
+        config: Config,
+        service: ArrService,
+        tmp_path: Path,
+        restore_default_logger: None,
+        mocker: MockerFixture,
     ) -> None:
-        instance_config = getattr(config, service.value)[0]
-        instance_config.renamarr.enabled = True
-        instance_config.renamarr.log_to_file = True
-        mocker.patch("pyconfigparser.configparser.get_config").return_value = config
-        mocker.patch.object(Job, "do")
-        mocker.patch("main.create_arr_adapter")
-        renamarr = mocker.patch("main.Renamarr")
-        events: list[str] = []
-        self.logging_configurator.configure_instance_file.side_effect = lambda *_: (
-            events.append("configure")
-        )
-        renamarr.return_value.scan.side_effect = lambda: events.append("scan")
+        instance = getattr(config, service.value)[0]
+        instance.renamarr.enabled = True
+        instance.renamarr.log_to_file = True
+        instance.renamarr.schedule.enabled = False
+        mocker.patch.dict(os.environ, {"LOG_DIR": str(tmp_path), "LOG_LEVEL": "INFO"})
+        mocker.patch("pyconfigparser.configparser.get_config", return_value=config)
+        self.logging_configurator_factory.return_value = LoggingConfigurator()
+        adapter = mocker.Mock(spec=ArrAdapter)
+        adapter.list_media_items.return_value = [MediaItem(1, "Item", "/root/Item")]
+        adapter.get_file_rename_candidate.return_value = None
+        mocker.patch("main.create_arr_adapter", return_value=adapter)
 
         Main().start()
 
-        self.logging_configurator.configure_instance_file.assert_called_once_with(
-            service.value, instance_config.name
+        output = (tmp_path / service.value / f"{instance.name}.log").read_text(
+            encoding="utf-8"
         )
-        assert events == ["configure", "scan"]
+        assert f" | {instance.name} | Starting Renamarr" in output
+        assert "Finished Renamarr successfully" in output
 
     def test_log_to_file_does_not_configure_sink_when_renamarr_disabled(
         self, config, mocker
@@ -347,6 +353,7 @@ class TestMain:
         Main().start()
 
         renamarr.return_value.scan.assert_called_once_with()
+        self.logging_configurator.configure_instance_file.assert_not_called()
         jobs = get_jobs()
         assert len(jobs) == 1
         assert jobs[0].interval == 60
@@ -624,19 +631,40 @@ class TestMain:
         self.scheduler_loop.assert_not_called()
         self.health_reporter.idle.assert_not_called()
 
-    def test_renamarr_schedule_uses_total_minutes(self, config, mocker) -> None:
-        config.radarr[0].renamarr.enabled = True
-        config.radarr[0].renamarr.schedule.enabled = True
-        config.radarr[0].renamarr.schedule.interval = mocker.Mock(total_minutes=1504)
-        mocker.patch("pyconfigparser.configparser.get_config").return_value = config
-        every = mocker.patch("main.schedule.every")
-        mocker.patch("main.create_arr_adapter")
+    def test_recurring_jobs_run_their_own_instances_at_configured_intervals(
+        self, config: Config, mocker: MockerFixture
+    ) -> None:
+        shows = _service_config(config, "sonarr")
+        movies = _service_config(config, "radarr")
+        shows.renamarr.enabled = movies.renamarr.enabled = True
+        shows.renamarr.schedule.interval = Interval(days=0, hours=0, minutes=15)
+        movies.renamarr.schedule.interval = Interval(days=1, hours=1, minutes=4)
+        mocker.patch("pyconfigparser.configparser.get_config", return_value=config)
+        create_adapter = mocker.patch("main.create_arr_adapter")
         renamarr = mocker.patch("main.Renamarr")
 
         Main().start()
 
-        every.assert_called_once_with(1504)
-        every.return_value.minutes.do.assert_called_once_with(
-            mocker.ANY, service=ArrService.RADARR, config=config.radarr[0]
-        )
-        renamarr.return_value.scan.assert_called_once_with()
+        assert [call.kwargs["name"] for call in renamarr.call_args_list] == [
+            shows.name,
+            movies.name,
+        ]
+        assert renamarr.return_value.scan.call_count == 2
+        jobs = sorted(get_jobs(), key=lambda job: job.interval)
+        assert [(job.interval, job.unit) for job in jobs] == [
+            (15, "minutes"),
+            (1504, "minutes"),
+        ]
+        self.scheduler_loop.assert_called_once_with()
+        for job, service, instance in zip(
+            jobs, (ArrService.SONARR, ArrService.RADARR), (shows, movies), strict=True
+        ):
+            create_adapter.reset_mock()
+            renamarr.reset_mock()
+            job.run()
+            create_adapter.assert_called_once_with(
+                service=service, url=instance.url, api_key=instance.api_key
+            )
+            assert renamarr.call_args.kwargs["name"] == instance.name
+            renamarr.return_value.scan.assert_called_once_with()
+            create_adapter.return_value.close.assert_called_once_with()

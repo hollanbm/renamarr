@@ -1,10 +1,9 @@
 import os
 import re
-from collections.abc import Iterator
 from contextlib import nullcontext
 from io import StringIO
 from pathlib import Path
-from sys import stderr, stdout
+from sys import stdout
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,14 +13,6 @@ from pytest_mock import MockerFixture
 from renamarr.logging_config import LoggingConfigurator
 
 SOURCE_LOCATION = re.compile(r"\| [^|]+:[^|]+:\d+ \| [^|]+ \|")
-
-
-@pytest.fixture
-def restore_default_logger() -> Iterator[None]:
-    yield
-    logger.remove()
-    logger.configure(extra={}, patcher=None)
-    logger.add(stderr)
 
 
 class TestLoggingConfigurator:
