@@ -77,6 +77,27 @@ def test_invalid_exporter_configuration_cleans_up_both_providers(
     assert stop.call_count == 2
 
 
+def test_sdk_warnings_do_not_echo_invalid_configuration(
+    mocker: MockerFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mocker.patch.dict(
+        os.environ,
+        {
+            "OTEL_EXPORTER_OTLP_HEADERS": "synthetic-hidden",
+            "OTEL_RESOURCE_ATTRIBUTES": "synthetic-hidden",
+        },
+        clear=True,
+    )
+    sdk = logging.getLogger("opentelemetry")
+    previous = sdk.propagate
+    with telemetry(TelemetrySettings(logs=True)):
+        assert not sdk.propagate
+    assert sdk.propagate == previous
+    diagnostics = capsys.readouterr().err
+    assert "WARNING from opentelemetry" in diagnostics
+    assert "synthetic-hidden" not in diagnostics
+
+
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
 def test_termination_flushes_once_and_preserves_status(
     signum: signal.Signals, mocker: MockerFixture, restore_default_logger: None

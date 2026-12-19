@@ -21,6 +21,31 @@ from renamarr.telemetry.logging import TelemetryHandler
 _SHUTDOWN_SECONDS = 3
 
 
+class _SdkFormatter(logging.Formatter):
+    """Keep SDK diagnostics separate from exports and omit untrusted values."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        """Avoid echoing malformed credentials or collector response text."""
+        return f"{record.levelname} from {record.name}. Check OTLP settings and collector connectivity."
+
+
+@contextmanager
+def _sdk_diagnostics() -> Generator[None]:
+    """Limit SDK diagnostics to a sanitized stderr stream during export."""
+    sdk = logging.getLogger("opentelemetry")
+    previous = sdk.propagate
+    handler = logging.StreamHandler()
+    handler.setFormatter(_SdkFormatter())
+    sdk.propagate = False
+    sdk.addHandler(handler)
+    try:
+        yield
+    finally:
+        sdk.removeHandler(handler)
+        handler.close()
+        sdk.propagate = previous
+
+
 def _enabled(signal: Literal["LOGS", "TRACES"]) -> bool:
     """Validate the effective OTLP destination before creating any exporters."""
     exporter = f"OTEL_{signal}_EXPORTER"
@@ -108,7 +133,7 @@ def telemetry(settings: TelemetrySettings) -> Generator[Tracer]:
         yield NoOpTracer()
         return
 
-    with ExitStack() as cleanup:
+    with _sdk_diagnostics(), ExitStack() as cleanup:
         tracer: Tracer = NoOpTracer()
         try:
             resource = create_resource()
