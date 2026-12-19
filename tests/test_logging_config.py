@@ -38,7 +38,7 @@ def _assert_format(line: str, output: LogFormat) -> None:
             "service": "sonarr",
             "instance": "shows",
             "item": "Example",
-            "event": "Starting scan",
+            "message": "Starting scan",
         }
     else:
         text = ANSI_COLOR.sub("", line)
@@ -48,8 +48,11 @@ def _assert_format(line: str, output: LogFormat) -> None:
             for field in ("service=sonarr", "instance=shows", "item=Example")
         )
         if output == LogFormat.LOGFMT:
-            assert 'event="Starting scan"' in text
+            assert 'message="Starting scan"' in text
+            assert "event=" not in text
             assert "level=info" in text
+        else:
+            assert "message=" not in text
 
 
 @pytest.mark.parametrize("stdout_format", list(LogFormat))
@@ -110,14 +113,14 @@ def test_structured_exceptions_and_debug_context(
         assert fields["module"] == "test_logging_config"
         assert fields["func_name"] == "test_structured_exceptions_and_debug_context"
         assert fields["lineno"] > 0
-        assert fields["event"] == message
+        assert fields["message"] == message
         assert "RuntimeError: first\nsecond" in fields["exception"]
         assert "test_logging_config.py" in fields["exception"]
         assert fields.keys().isdisjoint({"instance", "service", "item"})
     else:
         assert "module=test_logging_config" in line
         assert "func_name=test_structured_exceptions_and_debug_context" in line
-        assert r'event="Show \"雪\" = {title} <red>\\path\nnext' in line
+        assert r'message="Show \"雪\" = {title} <red>\\path\nnext' in line
         assert r"RuntimeError: first\nsecond" in line
 
 
@@ -323,9 +326,10 @@ def test_renderers_preserve_event_for_additional_handlers(
 
     [record] = caplog.records
     fields = json.loads((tmp_path / "sonarr" / "shows.log").read_text())
+    assert fields["message"] == "Renaming files"
+    fields["event"] = fields.pop("message")
     assert record.msg == fields
     assert fields["file_count"] == 2
-    assert fields["event"] == "Renaming files"
     plaintext = ANSI_COLOR.sub("", output.getvalue())
     assert "module=test_logging_config" in plaintext
     assert "file_count=2" in plaintext

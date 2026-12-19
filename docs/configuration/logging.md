@@ -31,13 +31,13 @@ Plaintext stdout uses ANSI colors even when redirected. File logging disables co
 ### JSON
 
 ```json
-{"service": "sonarr", "instance": "shows", "event": "Starting Renamarr", "level": "info", "timestamp": "2026-12-19T04:50:34.555127Z"}
+{"service": "sonarr", "instance": "shows", "level": "info", "timestamp": "2026-12-19T04:50:34.555127Z", "message": "Starting Renamarr"}
 ```
 
 ### Logfmt
 
 ```text
-service=sonarr instance=shows event="Starting Renamarr" level=info timestamp=2026-12-19T04:50:34.555191Z
+service=sonarr instance=shows level=info timestamp=2026-12-19T04:50:34.555191Z message="Starting Renamarr"
 ```
 
 ### Structured fields
@@ -46,7 +46,7 @@ JSON and logfmt emit one record per line, including when a message or traceback 
 
 | Fields                          | When included                                                              |
 | ------------------------------- | -------------------------------------------------------------------------- |
-| `timestamp`, `level`, `event`   | Every record. Timestamps use ISO 8601 UTC. Levels are lowercase.           |
+| `timestamp`, `level`, `message` | Every record. Timestamps use ISO 8601 UTC. Levels are lowercase.           |
 | `service`, `instance`, `item`   | When the service, instance name, or individual item title is available.    |
 | `module`, `func_name`, `lineno` | Every record when `LOG_LEVEL=DEBUG`.                                       |
 | `exception`                     | Records with an attached exception. Tracebacks omit local variable values. |
@@ -89,5 +89,5 @@ This release changes the log layout and file retention policy. Existing `log_to_
 
 1. Remove `LOG_ROTATION` and `LOG_RETENTION`. Renamarr ignores both and logs a startup warning if either is present. Rotation now follows midnight UTC. For the former `7 days` setting, start with `LOG_BACKUP_COUNT=7`. Seven backups may span more than seven days when scans run infrequently.
 2. Remove `LOGURU_*` settings. Replace `TRACE` with `DEBUG` and `SUCCESS` with `INFO` if you used those levels. An unsupported level or invalid backup count stops startup.
-3. Update parsers and alerts for structlog's plaintext layout and lowercase severity names. For structured logs, read `event` in place of `message`, `func_name` and `lineno` for the call site, and `exception` for the formatted traceback. Use the numeric summary fields instead of parsing a sentence. Field order and padding can vary.
+3. Update parsers and alerts for structlog's plaintext layout and lowercase severity names. For structured logs, read `message` for the log text, `func_name` and `lineno` for the call site, and `exception` for the formatted traceback. Use the numeric summary fields instead of parsing a sentence. Field order and padding can vary.
 4. Review old Loguru archives separately. The new rotation policy may leave files with the previous naming convention in place.

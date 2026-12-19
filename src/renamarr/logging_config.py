@@ -42,12 +42,15 @@ def _formatter(output: LogFormat, *, colors: bool) -> stdlib.ProcessorFormatter:
         renderer = processors.LogfmtRenderer()
     else:
         renderer = ConsoleRenderer(
-            colors=colors, exception_formatter=structlog.dev.plain_traceback
+            colors=colors,
+            event_key="message",
+            exception_formatter=structlog.dev.plain_traceback,
         )
     return stdlib.ProcessorFormatter(
         processors=[
             stdlib.ProcessorFormatter.remove_processors_meta,
             processors.format_exc_info,
+            processors.EventRenamer("message"),
             renderer,
         ]
     )
