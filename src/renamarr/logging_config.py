@@ -1,5 +1,7 @@
+import json
 import logging
 import os
+import re
 import time
 from enum import StrEnum
 from logging.handlers import TimedRotatingFileHandler
@@ -9,9 +11,10 @@ from sys import stdout
 import structlog
 from structlog import processors, stdlib
 from structlog.dev import ConsoleRenderer
-from structlog.typing import Processor
+from structlog.typing import EventDict, Processor, WrappedLogger
 
 logger = stdlib.get_logger("renamarr")
+_logfmt = processors.LogfmtRenderer()
 
 
 class LogFormat(StrEnum):
@@ -34,13 +37,19 @@ def _read_format(variable: str, default: LogFormat) -> LogFormat:
         raise SystemExit(f"{variable} must be one of {', '.join(LogFormat)}") from None
 
 
+def _render_logfmt(log: WrappedLogger, method: str, event: EventDict) -> str:
+    """Escape non-space whitespace left by structlog after quoting values."""
+    line = _logfmt(log, method, event)
+    return re.sub(r"[^\S ]", lambda match: json.dumps(match[0])[1:-1], line)
+
+
 def _formatter(output: LogFormat, *, colors: bool) -> stdlib.ProcessorFormatter:
     """Render each handler's copy of the event independently."""
     renderer: Processor
     if output == LogFormat.JSON:
         renderer = processors.JSONRenderer(ensure_ascii=False)
     elif output == LogFormat.LOGFMT:
-        renderer = processors.LogfmtRenderer()
+        renderer = _render_logfmt
     else:
         renderer = ConsoleRenderer(
             colors=colors,

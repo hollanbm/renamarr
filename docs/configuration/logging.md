@@ -42,7 +42,7 @@ service=sonarr instance=shows level=info timestamp=2026-12-19T04:50:34.555191Z m
 
 ### Structured fields
 
-JSON and logfmt emit one record per line, including when a message or traceback contains line breaks. Both formats omit unavailable context and disable terminal colors.
+JSON and logfmt emit one record per line, including when a message or traceback contains line breaks. Logfmt escapes carriage returns, tabs, and other non-space whitespace so they stay within a field. Both formats omit unavailable context and disable terminal colors.
 
 | Fields                          | When included                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------------ |

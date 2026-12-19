@@ -90,6 +90,41 @@ def test_sink_formats_and_instance_filter(
     _assert_format(file_line, file_format or stdout_format)
 
 
+@pytest.mark.parametrize("file_format", ["logfmt", "json"])
+def test_logfmt_escapes_whitespace_without_changing_other_handlers(
+    file_format: str,
+    tmp_path: Path,
+    restore_default_logger: None,
+    mocker: MockerFixture,
+) -> None:
+    output = StringIO()
+    mocker.patch("renamarr.logging_config.stdout", output)
+    env = {
+        "LOG_DIR": str(tmp_path),
+        "LOG_FORMAT": "logfmt",
+        "LOG_FILE_FORMAT": file_format,
+    }
+    mocker.patch.dict(os.environ, env, clear=True)
+    config = LoggingConfigurator()
+    config.configure_stdout()
+    assert config.configure_instance_file("sonarr", "shows")
+    message = "First line\r\nsecond\tpart"
+    item = "A\tB\rC\u2028D"
+    with bound_contextvars(service="sonarr", instance="shows", item=item):
+        logger.info(message)
+
+    [line] = output.getvalue().splitlines()
+    assert r'message="First line\r\nsecond\tpart"' in line
+    assert r"item=A\tB\rC\u2028D" in line
+    file_output = (tmp_path / "sonarr" / "shows.log").read_text()
+    if file_format == "logfmt":
+        assert file_output == output.getvalue()
+    else:
+        fields = json.loads(file_output)
+        assert fields["message"] == message
+        assert fields["item"] == item
+
+
 @pytest.mark.parametrize("output_format", ["json", "logfmt"])
 def test_structured_exceptions_and_debug_context(
     output_format: str, restore_default_logger: None, mocker: MockerFixture
