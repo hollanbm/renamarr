@@ -19,6 +19,7 @@ nav = [
     "configuration/scheduling.md",
     "configuration/command-polling.md",
     "configuration/logging.md",
+    "configuration/opentelemetry.md",
   ] },
   { "Features" = [
     "features/file-renaming.md",

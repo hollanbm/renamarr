@@ -21,3 +21,7 @@ Remove `LOG_ROTATION` and `LOG_RETENTION` from the environment and recreate the 
 ## No log files appear
 
 Check `docker compose logs renamarr` for warnings. Confirm that `log_to_file` is enabled and that the container user can write to the [log mount](docker.md#read-only-root-filesystem). For more detail set `LOG_LEVEL` to `DEBUG`.
+
+## No logs or traces appear in the collector
+
+Check the [OpenTelemetry endpoint and signal settings](../configuration/opentelemetry.md#troubleshooting). Renamarr continues scanning and writing local logs when the collector is unavailable.
