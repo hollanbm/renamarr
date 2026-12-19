@@ -167,7 +167,11 @@ class Renamarr:
             )
 
         for batch in batches:
-            logger.info(f"Renaming files: {batch.description}")
+            logger.info(
+                "Renaming files",
+                batch=batch.description,
+                file_count=len(batch.file_ids),
+            )
             try:
                 command_id = self.adapter.start_file_rename(batch)
                 self._wait_for_command(command_id, f"file rename: {batch.description}")
@@ -202,7 +206,10 @@ class Renamarr:
 
                 outcomes[item_id] = _WorkOutcome.SUCCEEDED
                 logger.info(
-                    f"File rename completed successfully: {candidate.description}"
+                    "File rename completed successfully",
+                    item=item.title,
+                    description=candidate.description,
+                    file_count=len(candidate.file_ids),
                 )
 
         return self._summarize(outcomes.values())
@@ -256,7 +263,7 @@ class Renamarr:
 
         for root_folder, batch_items in grouped_items.items():
             batch = FolderRenameBatch(root_folder, tuple(batch_items))
-            logger.info(f"Renaming folders: {', '.join(batch.titles)}")
+            logger.info("Renaming folders", titles=batch.titles)
             try:
                 move_command_id = self.adapter.move_folder(batch)
                 if move_command_id is not None:
@@ -277,9 +284,7 @@ class Renamarr:
 
             for item_id in batch.item_ids:
                 outcomes[item_id] = _WorkOutcome.SUCCEEDED
-            logger.info(
-                f"Folder workflow completed successfully: {', '.join(batch.titles)}"
-            )
+            logger.info("Folder workflow completed successfully", titles=batch.titles)
 
         return self._summarize(outcomes.values())
 
@@ -347,7 +352,7 @@ class Renamarr:
         item_ids: tuple[int, ...],
         error: ArrOperationError,
     ) -> None:
-        logger.error(str(error))
+        logger.error(str(error), phase=phase.value)
         failures.append(ScanFailure(phase, item_ids, str(error)))
 
     @staticmethod

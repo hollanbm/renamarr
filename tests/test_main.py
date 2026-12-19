@@ -616,7 +616,7 @@ radarr:
 
         assert excinfo.value.code == 1
         assert events[0]["event"].startswith("Unable to locate config file")
-        assert events[-1]["event"] == str(exception)
+        assert events[0]["error"] == str(exception)
 
     def test_config_dir_not_found_error(
         self, tmp_path, events: list[EventDict], mocker
@@ -633,7 +633,8 @@ radarr:
 
         get_config.assert_not_called()
         assert events[0]["event"].startswith("Unable to access config directory")
-        assert str(missing_config_dir) in events[-1]["event"]
+        assert events[0]["config_dir"] == str(missing_config_dir)
+        assert str(missing_config_dir) in events[0]["error"]
         assert excinfo.value.code == 1
 
     def test_radarr_renamarr_scan(self, config, mocker) -> None:

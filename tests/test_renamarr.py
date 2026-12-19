@@ -118,6 +118,12 @@ def test_scan_runs_shared_workflow_in_title_order(
         call.start_folder_rescan(folder_batch_b),
         call.get_command_status(31),
     ]
+    [batch] = [event for event in events if event["event"] == "Renaming files"]
+    assert batch["batch"] == "A, B"
+    assert batch["file_count"] == 2
+    assert [
+        event["titles"] for event in events if event["event"] == "Renaming folders"
+    ] == [("A",), ("B",)]
     assert events[-2]["event"] == "Media analysis results"
     assert events[-2]["analysis_failed"] == result.analysis.failed
     assert events[-1]["event"] == "Finished Renamarr successfully"
@@ -568,10 +574,10 @@ def test_completed_file_batch_verifies_each_item_and_preserves_partial_success(
         FileRenameBatch((1, 2), (10, 11, 12, 20, 21), "A, B")
     )
     assert [
-        event["event"]
+        event["item"]
         for event in events
-        if event["event"].startswith("File rename completed")
-    ] == ["File rename completed successfully: B"]
+        if event["event"] == "File rename completed successfully"
+    ] == ["B"]
 
 
 def test_scan_retries_only_pending_files_then_skips_completed_item(

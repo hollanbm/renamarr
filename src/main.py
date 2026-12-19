@@ -138,15 +138,16 @@ class Main:
                 config = configparser.get_config(CONFIG_SCHEMA)
         except OSError as exc:
             logger.error(
-                f"Unable to access config directory {config_dir!r}; please check volume mount paths or set $CONFIG_DIR."
+                "Unable to access config directory. Check volume mounts or set CONFIG_DIR.",
+                config_dir=config_dir,
+                error=str(exc),
             )
-            logger.error(str(exc))
             exit(1)
         except ConfigFileNotFoundError as exc:
             logger.error(
-                "Unable to locate config file, please check volume mount paths or set $CONFIG_DIR. The default config directory is /config/."
+                "Unable to locate config file. Check volume mounts or set CONFIG_DIR. The default config directory is /config/.",
+                error=str(exc),
             )
-            logger.error(str(exc))
             exit(1)
         except ConfigError as exc:
             logger.error(
@@ -166,8 +167,10 @@ class Main:
                     instance.api_key = _resolve_api_key(instance, config_directory)
                 except OSError, ValueError:
                     logger.error(
-                        f"Invalid API key for {service.value}[{index}]. Check api_key "
-                        "or supply a readable UTF-8 api_key_file with one non-empty key."
+                        "Invalid API key. Check api_key or supply a readable UTF-8 "
+                        "api_key_file with one non-empty key.",
+                        service=service.value,
+                        config_entry=f"{service.value}[{index}]",
                     )
                     exit(1)
 
