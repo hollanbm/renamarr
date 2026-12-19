@@ -13,7 +13,9 @@ from structlog.typing import EventDict
 @pytest.fixture(autouse=True)
 def isolate_telemetry(mocker: MockerFixture) -> None:
     env = {
-        key: value for key, value in os.environ.items() if not key.startswith("OTEL_")
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("OTEL_") and key != "RENAMARR_TRACE_DETAIL"
     }
     mocker.patch.dict(os.environ, env, clear=True)
 

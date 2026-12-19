@@ -8,6 +8,16 @@ from renamarr.telemetry.configuration import TelemetrySettings, create_resource
 ENDPOINT = "http://collector.test:4318"
 
 
+def test_invalid_trace_detail_only_matters_when_tracing(mocker: MockerFixture) -> None:
+    mocker.patch.dict(os.environ, RENAMARR_TRACE_DETAIL="invalid", clear=True)
+    assert TelemetrySettings.from_environment() == TelemetrySettings()
+    os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] = ENDPOINT
+    with pytest.raises(
+        SystemExit, match="RENAMARR_TRACE_DETAIL must be compact or full"
+    ):
+        TelemetrySettings.from_environment()
+
+
 @pytest.mark.parametrize(
     ("settings", "logs", "traces"),
     [

@@ -93,16 +93,22 @@ class TelemetrySettings:
     logs: bool = False
     traces: bool = False
     disabled_instrumentations: frozenset[str] = frozenset()
+    full_trace: bool = False
 
     @classmethod
     def from_environment(cls) -> TelemetrySettings:
         """Resolve explicit opt-outs before applying endpoint defaults."""
         if os.getenv("OTEL_SDK_DISABLED", "").strip().lower() == "true":
             return cls()
+        traces = _enabled("TRACES")
+        detail = os.getenv("RENAMARR_TRACE_DETAIL", "").strip().lower() or "compact"
+        if traces and detail not in {"compact", "full"}:
+            raise SystemExit("RENAMARR_TRACE_DETAIL must be compact or full")
         disabled = os.getenv("OTEL_PYTHON_DISABLED_INSTRUMENTATIONS", "")
         return cls(
             logs=_enabled("LOGS"),
-            traces=_enabled("TRACES"),
+            traces=traces,
+            full_trace=traces and detail == "full",
             disabled_instrumentations=frozenset(
                 name.strip().lower() for name in disabled.split(",")
             ).intersection({"renamarr_items", "renamarr_polling", "urllib3"}),
@@ -148,7 +154,11 @@ def telemetry(settings: TelemetrySettings) -> Generator[Tracer]:
             if settings.traces:
                 traces = TracerProvider(resource=resource, shutdown_on_exit=False)
                 cleanup.callback(_shutdown, traces)
-                traces.add_span_processor(RenamarrSpanProcessor(OTLPSpanExporter()))
+                traces.add_span_processor(
+                    RenamarrSpanProcessor(
+                        OTLPSpanExporter(), full_trace=settings.full_trace
+                    )
+                )
                 tracer = traces.get_tracer("renamarr")
                 if "urllib3" not in settings.disabled_instrumentations:
                     cleanup.enter_context(instrument_arr_http(traces))

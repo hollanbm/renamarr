@@ -47,6 +47,7 @@ class Renamarr:
         command_polling: CommandPollingSettings = _DEFAULT_COMMAND_POLLING,
         *,
         tracer: Tracer = _NOOP_TRACER,
+        full_trace: bool = False,
         disabled_instrumentations: frozenset[str] = frozenset(),
     ) -> None:
         self.name = name
@@ -56,7 +57,9 @@ class Renamarr:
         self.command_polling = command_polling
         self._tracer = tracer
         self._item_tracer = (
-            _NOOP_TRACER if "renamarr_items" in disabled_instrumentations else tracer
+            tracer
+            if full_trace and "renamarr_items" not in disabled_instrumentations
+            else _NOOP_TRACER
         )
         self._polling_tracer = (
             _NOOP_TRACER if "renamarr_polling" in disabled_instrumentations else tracer

@@ -1,13 +1,14 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from enum import Enum
 from urllib.parse import urlsplit
 
 from opentelemetry.instrumentation.urllib3 import URLLib3Instrumentor
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from opentelemetry.trace import SpanKind, Status, StatusCode
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
+from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from structlog.contextvars import get_contextvars
 
 
@@ -82,14 +83,65 @@ def instrument_arr_http(provider: TracerProvider) -> Generator[None]:
         instrumentor.uninstrument()
 
 
+_SLOW_REQUEST_NS = 500_000_000
+
+
+@dataclass(slots=True)
+class _HttpSummary:
+    requests: int = 0
+    failed: int = 0
+    slow: int = 0
+    total_ns: int = 0
+    max_ns: int = 0
+
+
+_summary = ContextVar[_HttpSummary | None]("http_summary", default=None)
+
+
+@contextmanager
+def summarize_http(phase: Span) -> Generator[None]:
+    """Include all completed requests in phase totals, even on failed scans."""
+    summary = _HttpSummary()
+    with _summary.set(summary):
+        try:
+            yield
+        finally:
+            if summary.requests:
+                phase.set_attributes(
+                    {
+                        "renamarr.http.requests": summary.requests,
+                        "renamarr.http.failed": summary.failed,
+                        "renamarr.http.slow": summary.slow,
+                        "renamarr.http.total_ms": summary.total_ns / 1_000_000,
+                        "renamarr.http.max_ms": summary.max_ns / 1_000_000,
+                    }
+                )
+
+
 class RenamarrSpanProcessor(BatchSpanProcessor):
     """Restrict automatic client spans to operational data before queueing."""
+
+    def __init__(self, exporter: SpanExporter, *, full_trace: bool) -> None:
+        super().__init__(exporter)
+        self._full_trace = full_trace
+
+    def _keep_request(self, span: ReadableSpan) -> bool:
+        duration = (span.end_time or 0) - (span.start_time or 0)
+        failed = span.status.status_code == StatusCode.ERROR
+        slow = duration >= _SLOW_REQUEST_NS
+        if summary := _summary.get():
+            summary.requests += 1
+            summary.failed += failed
+            summary.slow += slow
+            summary.total_ns += duration
+            summary.max_ns = max(summary.max_ns, duration)
+        return self._full_trace or failed or slow or span.name != "GET"
 
     def on_end(self, span: ReadableSpan) -> None:
         """Discard connection details, exception events and status descriptions."""
         if span.kind == SpanKind.CLIENT:
             call = arr_api_call.get()
-            if call is None:
+            if call is None or not self._keep_request(span):
                 return
             context = get_contextvars()
             attributes = {

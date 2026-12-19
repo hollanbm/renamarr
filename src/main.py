@@ -126,6 +126,7 @@ class Main:
                         rename_folders=config.renamarr.rename_folders,
                         command_polling=config.renamarr.command_polling,
                         tracer=self._tracer,
+                        full_trace=self._settings.full_trace,
                         disabled_instrumentations=self._settings.disabled_instrumentations,
                     ).scan()
                     record_scan(span, result)

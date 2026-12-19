@@ -171,7 +171,8 @@ def test_otlp_delivery_for_initial_and_scheduled_jobs(
         )
     [failure] = [r for r in records if r.body.string_value == "Arr operation failed"]
     assert any(
-        s.name == "renamarr.item" and s.span_id == failure.span_id for s in spans
+        s.name == "renamarr.file_renames" and s.span_id == failure.span_id
+        for s in spans
     )
 
 
@@ -195,14 +196,24 @@ def test_rejected_export_preserves_configuration_exit(
     assert b"private" not in receiver["/reject"][0]
 
 
-@pytest.mark.parametrize("disabled", ["", "renamarr_items,renamarr_polling", "urllib3"])
+@pytest.mark.parametrize(
+    ("detail", "disabled"),
+    [
+        ("compact", ""),
+        ("full", ""),
+        ("full", "renamarr_items,renamarr_polling"),
+        ("full", "urllib3"),
+    ],
+)
 def test_generated_arr_clients_export_only_safe_http_spans(
     receiver: dict[str, list[bytes]],
+    detail: str,
     disabled: str,
     mocker: MockerFixture,
     restore_default_logger: None,
 ) -> None:
     os.environ.update(
+        RENAMARR_TRACE_DETAIL=detail,
         OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=disabled,
         OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_REQUEST=".*",
         OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_RESPONSE=".*",
@@ -245,9 +256,41 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         assert not clients
         assert all(headers == [b""] for headers in requests.values())
         return
-    assert len(clients) == len(requests)
+    if detail == "compact":
+        assert not any(s.name == "renamarr.item" for s in spans.values())
+        assert (
+            len([s for s in spans.values() if s.name == "renamarr.command.wait"]) == 2
+        )
+        assert sorted(s.name for s in clients) == [
+            "GET /api/v3/rename",
+            "POST /api/v3/command",
+            "POST /api/v3/command",
+        ]
+        for phase in (
+            "renamarr.analysis",
+            "renamarr.discovery",
+            "renamarr.file_renames",
+        ):
+            summaries = [
+                {a.key: a.value.int_value for a in s.attributes}
+                for s in spans.values()
+                if s.name == phase
+            ]
+            assert len(summaries) == 2
+            assert all(
+                s["renamarr.http.requests"]
+                == (3 if phase == "renamarr.analysis" else 1)
+                for s in summaries
+            )
+            assert sum(s["renamarr.http.failed"] for s in summaries) == int(
+                phase == "renamarr.file_renames"
+            )
+    else:
+        assert len(clients) == len(requests)
     for path, (header,) in requests.items():
         _, trace_id, span_id, _ = header.decode().split("-")
+        if detail == "compact" and bytes.fromhex(span_id) not in spans:
+            continue
         span = spans[bytes.fromhex(span_id)]
         assert span.trace_id.hex() == trace_id
         parent = spans[span.parent_span_id]
@@ -292,7 +335,9 @@ def test_generated_arr_clients_export_only_safe_http_spans(
             assert parent.name == "renamarr.command.wait"
         elif "/rename" in path:
             assert parent.name == (
-                "renamarr.file_renames" if disabled else "renamarr.item"
+                "renamarr.file_renames"
+                if disabled or detail == "compact"
+                else "renamarr.item"
             )
         elif path.endswith(("/movie", "/series")):
             assert parent.name == "renamarr.discovery"

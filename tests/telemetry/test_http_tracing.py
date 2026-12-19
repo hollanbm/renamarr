@@ -9,8 +9,10 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind, StatusCode
 from pytest_mock import MockerFixture
 
+from renamarr.models.scan import ScanPhase
 from renamarr.telemetry.configuration import TelemetrySettings, telemetry
 from renamarr.telemetry.http import ArrOperation, arr_api_call, arr_destination
+from renamarr.telemetry.tracing import phase_span
 
 
 @pytest.fixture
@@ -29,6 +31,30 @@ def test_unscoped_client_spans_are_discarded(sink: InMemorySpanExporter) -> None
     ):
         pass
     assert not sink.get_finished_spans()
+
+
+def test_compact_trace_summarizes_fast_calls_and_keeps_slow_requests(
+    sink: InMemorySpanExporter,
+) -> None:
+    with (
+        telemetry(TelemetrySettings(traces=True)) as tracer,
+        phase_span(tracer, ScanPhase.FILE_RENAMES),
+        arr_api_call.set(ArrOperation.FILE_PREVIEW),
+    ):
+        for duration_ms in [5] * 2190 + [499, 500]:
+            request = tracer.start_span("GET", kind=SpanKind.CLIENT, start_time=1)
+            request.end(end_time=1 + duration_ms * 1_000_000)
+    slow, phase = sink.get_finished_spans()
+    assert slow.name == "GET /api/v3/rename"
+    assert slow.parent == phase.context
+    assert phase.attributes == {
+        "renamarr.phase": "file_renames",
+        "renamarr.http.requests": 2192,
+        "renamarr.http.slow": 1,
+        "renamarr.http.failed": 0,
+        "renamarr.http.total_ms": 11949,
+        "renamarr.http.max_ms": 500,
+    }
 
 
 def test_external_instrumentation_remains_owned_by_caller(
@@ -98,7 +124,7 @@ def test_only_active_arr_requests_propagate_across_concurrent_scans(
                     client.request("GET", base + "/invalid")
 
     with (
-        telemetry(TelemetrySettings(traces=True)) as tracer,
+        telemetry(TelemetrySettings(traces=True, full_trace=True)) as tracer,
         ThreadPoolExecutor(2) as pool,
     ):
         first = "http://arr.test/one"

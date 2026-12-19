@@ -5,6 +5,7 @@ from typing import Literal
 from opentelemetry.trace import Span, StatusCode, Tracer
 
 from renamarr.models.scan import ScanPhase, ScanResult, WorkSummary
+from renamarr.telemetry.http import summarize_http
 from renamarr.telemetry.logging import operational_attributes
 
 
@@ -21,11 +22,16 @@ def mark_exception(span: Span, error: Exception) -> None:
     set_outcome(span, "failed")
 
 
-def phase_span(tracer: Tracer, phase: ScanPhase) -> AbstractContextManager[Span]:
+@contextmanager
+def phase_span(tracer: Tracer, phase: ScanPhase) -> Generator[Span]:
     """Measure one scan phase without recording raw exceptions."""
-    return operation_span(
-        tracer, f"renamarr.{phase.value}", {"renamarr.phase": phase.value}
-    )
+    with (
+        operation_span(
+            tracer, f"renamarr.{phase.value}", {"renamarr.phase": phase.value}
+        ) as span,
+        summarize_http(span),
+    ):
+        yield span
 
 
 def item_span(

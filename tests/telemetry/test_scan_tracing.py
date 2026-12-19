@@ -1,3 +1,4 @@
+import os
 from contextlib import nullcontext
 
 import pytest
@@ -55,6 +56,11 @@ def test_instance_trace(
         adapter.list_media_items.side_effect = ValueError("private")
     elif scenario == "close":
         adapter.close.side_effect = ValueError("private")
+    mocker.patch.dict(
+        os.environ,
+        OTEL_EXPORTER_OTLP_ENDPOINT="http://collector.test",
+        RENAMARR_TRACE_DETAIL="full",
+    )
     app = Main()
     mocker.patch(
         "main.telemetry", return_value=nullcontext(provider.get_tracer("renamarr"))
@@ -136,6 +142,7 @@ def test_item_operations_and_batch_parentage(
         adapter,
         rename_folders=True,
         tracer=provider.get_tracer("renamarr"),
+        full_trace=True,
         disabled_instrumentations=frozenset({"renamarr_items"})
         if disabled
         else frozenset(),
@@ -198,6 +205,7 @@ def test_analysis_wait_includes_all_status_attempts(
         adapter,
         analyze_files=True,
         tracer=provider.get_tracer("renamarr"),
+        full_trace=True,
         disabled_instrumentations=frozenset({"renamarr_polling"})
         if scenario == "disabled"
         else frozenset(),
