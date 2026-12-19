@@ -133,7 +133,11 @@ Renamarr automatically instruments urllib3 calls to the active Sonarr or Radarr 
 
 ### Exported data
 
-OTLP log bodies contain operational messages. Attributes include the configured instance name, service, phase, and numeric counters such as `renamarr.items_found`, `renamarr.failure_count`, and `renamarr.file_renames.success`. Root spans carry the same run totals. Renamarr does not export media titles, paths, item IDs, batch descriptions, raw exception details, or tracebacks. Local logs can contain those troubleshooting details.
+**Traces can include media titles and paths.** During file previews, file verification, and folder previews, Renamarr attaches `renamarr.media.title` and `renamarr.media.path` to item spans and their HTTP requests. The path is the current movie or series folder reported by Radarr or Sonarr. You can search these attributes without matching a span name.
+
+Compact traces include these fields on slow or failed requests for a single item. In full mode, disabling `renamarr_items` still leaves the fields on the corresponding HTTP spans. To omit media details from traces, disable both `renamarr_items` and `urllib3`. Scan summaries, phase summaries, and shared commands omit media details in either mode.
+
+OTLP logs omit media titles and paths. They include operational messages, the configured instance name, service, phase, and numeric counters such as `renamarr.items_found`, `renamarr.failure_count`, and `renamarr.file_renames.success`. Root spans carry the same run totals. Renamarr excludes item IDs, batch descriptions, raw exception details, and tracebacks from both signals. Local logs can contain those troubleshooting details.
 
 Renamarr excludes HTTP URLs, addresses, headers, bodies, and exception messages from exported client spans. It leaves any existing external urllib3 instrumentation in place. If you run a separate instrumentation agent, review that agent's capture and export settings independently.
 
