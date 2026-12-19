@@ -44,12 +44,12 @@ service=sonarr instance=shows level=info timestamp=2026-12-19T04:50:34.555191Z m
 
 JSON and logfmt emit one record per line, including when a message or traceback contains line breaks. Both formats omit unavailable context and disable terminal colors.
 
-| Fields                          | When included                                                              |
-| ------------------------------- | -------------------------------------------------------------------------- |
-| `timestamp`, `level`, `message` | Every record. Timestamps use ISO 8601 UTC. Levels are lowercase.           |
-| `service`, `instance`, `item`   | When the service, instance name, or individual item title is available.    |
-| `module`, `func_name`, `lineno` | Every record when `LOG_LEVEL=DEBUG`.                                       |
-| `exception`                     | Records with an attached exception. Tracebacks omit local variable values. |
+| Fields                          | When included                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------ |
+| `timestamp`, `level`, `message` | Every record. Timestamps use ISO 8601 with a UTC offset. Levels are lowercase. |
+| `service`, `instance`, `item`   | When the service, instance name, or individual item title is available.        |
+| `module`, `func_name`, `lineno` | Every record when `LOG_LEVEL=DEBUG`.                                           |
+| `exception`                     | Records with an attached exception. Tracebacks omit local variable values.     |
 
 The final `info` or `error` summary includes these numeric fields in every format. The `debug` analysis event also includes `items_found` and the three analysis counts.
 
@@ -71,7 +71,9 @@ Mount a writable directory at `/logs` to persist files. Check the [container use
 
 ### Rotation
 
-Each instance rotates its active log on the first write after midnight UTC. Idle days produce no empty archives. By default, Renamarr keeps seven rotated files per instance in addition to the active file. For example, `shows.log` might rotate to `shows.log.2026-12-18`. Cleanup runs during rollover.
+Set `TZ` to use the same time zone for all log timestamps and file rotation. For example, `TZ=America/New_York` uses `-05:00` in winter and `-04:00` in summer. If `TZ` is unset, timestamps use UTC (`Z`) and files rotate at midnight UTC.
+
+Each instance rotates its active log on the first write after midnight in the configured time zone. Idle days produce no empty archives. By default, Renamarr keeps seven rotated files per instance in addition to the active file. For example, `shows.log` might rotate to `shows.log.2026-12-18`. Cleanup runs during rollover.
 
 ## Environment variables
 
@@ -81,13 +83,14 @@ Each instance rotates its active log on the first write after midnight UTC. Idle
 | `LOG_FORMAT`         | Output format for stdout and the default for files. Accepts `plaintext`, `json`, or `logfmt`.       | `plaintext`           |
 | `LOG_FILE_FORMAT`    | Optional format override for all enabled log files. Accepts the same values as `LOG_FORMAT`.        | Inherits `LOG_FORMAT` |
 | `LOG_DIR`            | Directory containing per-instance log files.                                                        | `/logs`               |
+| `TZ`                 | Time zone for timestamps and midnight rotation, such as `America/New_York`.                         | `UTC`                 |
 | `LOG_BACKUP_COUNT`   | Positive integer specifying how many rotated files to keep per instance.                            | `7`                   |
 
 ## Migrating from Loguru
 
 This release changes the log layout and file retention policy. Existing `log_to_file` settings, log directories, and active filenames still work.
 
-1. Remove `LOG_ROTATION` and `LOG_RETENTION`. Renamarr ignores both and logs a startup warning if either is present. Rotation now follows midnight UTC. For the former `7 days` setting, start with `LOG_BACKUP_COUNT=7`. Seven backups may span more than seven days when scans run infrequently.
+1. Remove `LOG_ROTATION` and `LOG_RETENTION`. Renamarr ignores both and logs a startup warning if either is present. Rotation follows midnight in `TZ` (UTC by default). For the former `7 days` setting, start with `LOG_BACKUP_COUNT=7`. Seven backups may span more than seven days when scans run infrequently.
 2. Remove `LOGURU_*` settings. Replace `TRACE` with `DEBUG` and `SUCCESS` with `INFO` if you used those levels. An unsupported level or invalid backup count stops startup.
 3. Update parsers and alerts for structlog's plaintext layout and lowercase severity names. For structured logs, read `message` for the log text, `func_name` and `lineno` for the call site, and `exception` for the formatted traceback. Use the numeric summary fields instead of parsing a sentence. Field order and padding can vary.
 4. Review old Loguru archives separately. The new rotation policy may leave files with the previous naming convention in place.

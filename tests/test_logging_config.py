@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import time
+from datetime import UTC, datetime
 from io import StringIO
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
@@ -225,8 +226,48 @@ def test_retired_settings_warn_once(
     mocker.patch.dict(os.environ, {variable: "legacy"}, clear=True)
     LoggingConfigurator().configure_stdout()
     [warning] = output.getvalue().splitlines()
-    assert "midnight UTC" in warning
+    assert "midnight" in warning
     assert "LOG_BACKUP_COUNT" in warning
+
+
+@pytest.mark.parametrize("output_format", list(LogFormat))
+def test_tz_sets_timestamp_offset_and_local_midnight(
+    output_format: LogFormat,
+    tmp_path: Path,
+    restore_default_logger: None,
+    mocker: MockerFixture,
+) -> None:
+    output = StringIO()
+    mocker.patch("renamarr.logging_config.stdout", output)
+    env = {
+        "TZ": "America/New_York",
+        "LOG_DIR": str(tmp_path),
+        "LOG_FORMAT": output_format,
+    }
+    patch = mocker.patch.dict(os.environ, env, clear=True)
+    try:
+        config = LoggingConfigurator()
+        config.configure_stdout()
+        assert config.configure_instance_file("sonarr", "shows")
+        handler = logging.getLogger("renamarr").handlers[-1]
+        assert isinstance(handler, TimedRotatingFileHandler)
+        for month, hour in ((1, 5), (7, 4)):
+            noon = datetime(2026, month, 1, 12, tzinfo=UTC)
+            midnight = datetime(2026, month, 2, hour, tzinfo=UTC)
+            assert (
+                handler.computeRollover(int(noon.timestamp())) == midnight.timestamp()
+            )
+
+        with bound_contextvars(service="sonarr", instance="shows"):
+            logger.info("Starting scan")
+        timestamp = re.search(
+            r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}-0[45]:00", output.getvalue()
+        )
+        assert timestamp
+        assert timestamp.group() in (tmp_path / "sonarr" / "shows.log").read_text()
+    finally:
+        mocker.stop(patch)
+        time.tzset()
 
 
 @pytest.mark.parametrize("backups", [None, "2"])

@@ -1,5 +1,6 @@
 import logging
 import os
+import time
 from enum import StrEnum
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
@@ -62,6 +63,9 @@ class LoggingConfigurator:
     def __init__(self) -> None:
         """Validate logging settings before starting any jobs."""
         self._logger = logging.getLogger("renamarr")
+        self._utc = not os.getenv("TZ")
+        if not self._utc:
+            time.tzset()
         self._level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
         levels = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
         if self._level not in levels:
@@ -81,7 +85,9 @@ class LoggingConfigurator:
             stdlib.filter_by_level,
             structlog.contextvars.merge_contextvars,
             stdlib.add_log_level,
-            processors.TimeStamper(fmt="iso", utc=True),
+            processors.TimeStamper(
+                fmt="iso" if self._utc else "%Y-%m-%dT%H:%M:%S.%f%:z", utc=self._utc
+            ),
         ]
         if self._level == "DEBUG":
             shared.append(
@@ -109,7 +115,8 @@ class LoggingConfigurator:
 
         if "LOG_ROTATION" in os.environ or "LOG_RETENTION" in os.environ:
             logger.warning(
-                "LOG_ROTATION and LOG_RETENTION are ignored. Logs rotate at midnight UTC. "
+                "LOG_ROTATION and LOG_RETENTION are ignored. Logs rotate at midnight "
+                "in the configured time zone (UTC by default). "
                 "Set LOG_BACKUP_COUNT to control the number of backups."
             )
 
@@ -136,7 +143,7 @@ class LoggingConfigurator:
                 when="midnight",
                 backupCount=self._backup_count,
                 encoding="utf-8",
-                utc=True,
+                utc=self._utc,
             )
         except OSError as exc:
             logger.warning(
