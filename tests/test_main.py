@@ -169,6 +169,8 @@ class TestMain:
             analyze_files=True,
             rename_folders=False,
             command_polling=CommandPollingSettings(45, 5),
+            tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -301,7 +303,9 @@ radarr:
             mocker.call.load_dotenv(".env.local"),
             mocker.call.logging_configurator(),
         ]
-        self.logging_configurator.configure_stdout.assert_called_once_with()
+        self.logging_configurator.configure_stdout.assert_called_once_with(
+            correlate=False
+        )
 
     def test_scheduler_loop_runs_pending_and_updates_health(
         self, mocker: MockerFixture
@@ -386,6 +390,8 @@ radarr:
             analyze_files=True,
             rename_folders=True,
             command_polling=config.sonarr[0].renamarr.command_polling,
+            tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -487,6 +493,8 @@ radarr:
             analyze_files=service_config.renamarr.analyze_files,
             rename_folders=service_config.renamarr.rename_folders,
             command_polling=service_config.renamarr.command_polling,
+            tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         assert renamarr.call_args_list == [
             expected_renamarr_call,
@@ -548,6 +556,8 @@ radarr:
                 analyze_files=instance_config.renamarr.analyze_files,
                 rename_folders=instance_config.renamarr.rename_folders,
                 command_polling=instance_config.renamarr.command_polling,
+                tracer=mocker.ANY,
+                disabled_instrumentations=frozenset(),
             )
             for (_, instance_config), adapter in zip(
                 enabled_instances, adapters, strict=True
@@ -662,6 +672,8 @@ radarr:
             analyze_files=config.radarr[0].renamarr.analyze_files,
             rename_folders=config.radarr[0].renamarr.rename_folders,
             command_polling=config.radarr[0].renamarr.command_polling,
+            tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -689,6 +701,8 @@ radarr:
             analyze_files=True,
             rename_folders=True,
             command_polling=config.radarr[0].renamarr.command_polling,
+            tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()

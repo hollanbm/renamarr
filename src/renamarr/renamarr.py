@@ -3,8 +3,9 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from enum import StrEnum
 from pathlib import PurePosixPath
-from typing import NoReturn
+from typing import Literal, NoReturn
 
+from opentelemetry.trace import NoOpTracer, Span, Tracer
 from structlog.contextvars import bound_contextvars
 from structlog.stdlib import get_logger
 
@@ -13,10 +14,19 @@ from renamarr.models.command import CommandPollingSettings
 from renamarr.models.media import FileRenameCandidate, FolderRenameBatch, MediaItem
 from renamarr.models.scan import ScanFailure, ScanPhase, ScanResult, WorkSummary
 from renamarr.protocols import ArrAdapter
+from renamarr.telemetry.tracing import (
+    item_span,
+    mark_exception,
+    operation_span,
+    phase_span,
+    record_work,
+    set_outcome,
+)
 
 logger = get_logger("renamarr.scan")
 
 _DEFAULT_COMMAND_POLLING = CommandPollingSettings()
+_NOOP_TRACER = NoOpTracer()
 
 
 class _WorkOutcome(StrEnum):
@@ -35,24 +45,41 @@ class Renamarr:
         analyze_files: bool = False,
         rename_folders: bool = False,
         command_polling: CommandPollingSettings = _DEFAULT_COMMAND_POLLING,
+        *,
+        tracer: Tracer = _NOOP_TRACER,
+        disabled_instrumentations: frozenset[str] = frozenset(),
     ) -> None:
         self.name = name
         self.adapter = adapter
         self.analyze_files = analyze_files
         self.rename_folders = rename_folders
         self.command_polling = command_polling
+        self._tracer = tracer
+        self._item_tracer = (
+            _NOOP_TRACER if "renamarr_items" in disabled_instrumentations else tracer
+        )
+        self._polling_tracer = (
+            _NOOP_TRACER if "renamarr_polling" in disabled_instrumentations else tracer
+        )
 
     def scan(self) -> ScanResult:
         """Run a scan and return its structured outcome."""
         with bound_contextvars(instance=self.name):
             logger.info("Starting Renamarr")
             failures: list[ScanFailure] = []
-            analysis_outcome, analysis_error = self._analyze_media()
+            with phase_span(self._tracer, ScanPhase.ANALYSIS) as span:
+                analysis_outcome, analysis_error = self._analyze_media()
+                set_outcome(span, analysis_outcome.value)
 
             try:
-                items = sorted(
-                    self.adapter.list_media_items(), key=lambda item: item.title
-                )
+                with phase_span(self._tracer, ScanPhase.DISCOVERY) as span:
+                    items = sorted(
+                        self.adapter.list_media_items(), key=lambda item: item.title
+                    )
+                    span.set_attribute("renamarr.items_found", len(items))
+                    if not items:
+                        raise ArrOperationError("Media library is empty")
+                    set_outcome(span, "success")
             except ArrOperationError as error:
                 analysis = self._summarize_analysis(
                     analysis_outcome, analysis_error, (), failures
@@ -62,29 +89,21 @@ class Renamarr:
                     0, analysis, WorkSummary(), WorkSummary(), failures
                 )
 
-            if not items:
-                analysis = self._summarize_analysis(
-                    analysis_outcome, analysis_error, (), failures
-                )
-                self._record_failure(
-                    failures,
-                    ScanPhase.DISCOVERY,
-                    (),
-                    ArrOperationError("Media library is empty"),
-                )
-                return self._finish_scan(
-                    0, analysis, WorkSummary(), WorkSummary(), failures
-                )
-
             analysis = self._summarize_analysis(
                 analysis_outcome, analysis_error, items, failures
             )
-            file_renames = self._rename_files(items, failures)
-            if file_renames.failed > 0:
-                logger.warning("Skipping folder renames because file renames failed")
-                folder_renames = WorkSummary(skipped=len(items))
-            else:
-                folder_renames = self._rename_folders(items, failures)
+            with phase_span(self._tracer, ScanPhase.FILE_RENAMES) as span:
+                file_renames = self._rename_files(items, failures)
+                record_work(span, ScanPhase.FILE_RENAMES, file_renames)
+            with phase_span(self._tracer, ScanPhase.FOLDER_RENAMES) as span:
+                if file_renames.failed > 0:
+                    logger.warning(
+                        "Skipping folder renames because file renames failed"
+                    )
+                    folder_renames = WorkSummary(skipped=len(items))
+                else:
+                    folder_renames = self._rename_folders(items, failures)
+                record_work(span, ScanPhase.FOLDER_RENAMES, folder_renames)
             return self._finish_scan(
                 len(items), analysis, file_renames, folder_renames, failures
             )
@@ -100,7 +119,7 @@ class Renamarr:
 
             logger.info("Starting media analysis")
             command_id = self.adapter.start_media_analysis()
-            self._wait_for_command(command_id, "media analysis")
+            self._wait_for_command(command_id, "analysis", "media analysis")
         except ArrOperationError as error:
             return _WorkOutcome.FAILED, error
 
@@ -130,10 +149,14 @@ class Renamarr:
         candidates: list[FileRenameCandidate] = []
 
         for item in items:
-            with bound_contextvars(item=item.title):
+            with (
+                bound_contextvars(item=item.title),
+                item_span(self._item_tracer, "file_preview") as span,
+            ):
                 try:
                     candidate = self.adapter.get_file_rename_candidate(item)
                 except ArrOperationError as error:
+                    mark_exception(span, error)
                     outcomes[item.id] = _WorkOutcome.FAILED
                     self._record_failure(
                         failures, ScanPhase.FILE_RENAMES, (item.id,), error
@@ -142,9 +165,11 @@ class Renamarr:
 
                 if candidate is None:
                     logger.debug("No files need renaming")
+                    set_outcome(span, "skipped")
                     outcomes[item.id] = _WorkOutcome.SKIPPED
                     continue
 
+                set_outcome(span, "success")
                 candidates.append(candidate)
 
         if not candidates:
@@ -174,7 +199,9 @@ class Renamarr:
             )
             try:
                 command_id = self.adapter.start_file_rename(batch)
-                self._wait_for_command(command_id, f"file rename: {batch.description}")
+                self._wait_for_command(
+                    command_id, "file_rename", f"file rename: {batch.description}"
+                )
             except ArrOperationError as error:
                 for item_id in batch.item_ids:
                     outcomes[item_id] = _WorkOutcome.FAILED
@@ -186,31 +213,34 @@ class Renamarr:
             for item_id in batch.item_ids:
                 candidate = candidates_by_id[item_id]
                 item = candidate.item
-                try:
-                    remaining = self.adapter.get_file_rename_candidate(item)
-                    if remaining is not None:
-                        raise ArrOperationError(
-                            f"File rename incomplete for {item.title}: "
-                            f"file ID{'s' if len(remaining.file_ids) != 1 else ''} "
-                            f"{list(remaining.file_ids)} still "
-                            f"need{'s' if len(remaining.file_ids) == 1 else ''} renaming "
-                            f"after command {command_id}; check the Arr service logs for "
-                            "filename collisions or file access errors"
+                with item_span(self._item_tracer, "file_verification") as span:
+                    try:
+                        remaining = self.adapter.get_file_rename_candidate(item)
+                        if remaining is not None:
+                            raise ArrOperationError(
+                                f"File rename incomplete for {item.title}: "
+                                f"file ID{'s' if len(remaining.file_ids) != 1 else ''} "
+                                f"{list(remaining.file_ids)} still "
+                                f"need{'s' if len(remaining.file_ids) == 1 else ''} renaming "
+                                f"after command {command_id}; check the Arr service logs for "
+                                "filename collisions or file access errors"
+                            )
+                    except ArrOperationError as error:
+                        mark_exception(span, error)
+                        outcomes[item_id] = _WorkOutcome.FAILED
+                        self._record_failure(
+                            failures, ScanPhase.FILE_RENAMES, (item_id,), error
                         )
-                except ArrOperationError as error:
-                    outcomes[item_id] = _WorkOutcome.FAILED
-                    self._record_failure(
-                        failures, ScanPhase.FILE_RENAMES, (item_id,), error
-                    )
-                    continue
+                        continue
 
-                outcomes[item_id] = _WorkOutcome.SUCCEEDED
-                logger.info(
-                    "File rename completed successfully",
-                    item=item.title,
-                    description=candidate.description,
-                    file_count=len(candidate.file_ids),
-                )
+                    set_outcome(span, "success")
+                    outcomes[item_id] = _WorkOutcome.SUCCEEDED
+                    logger.info(
+                        "File rename completed successfully",
+                        item=item.title,
+                        description=candidate.description,
+                        file_count=len(candidate.file_ids),
+                    )
 
         return self._summarize(outcomes.values())
 
@@ -230,23 +260,19 @@ class Renamarr:
 
         grouped_items: dict[str, list[MediaItem]] = {}
         for item in items:
-            with bound_contextvars(item=item.title):
+            with (
+                bound_contextvars(item=item.title),
+                item_span(self._item_tracer, "folder_preview") as span,
+            ):
                 root_folder = self._find_root_folder(item, root_folders)
-                if root_folder is None:
-                    outcomes[item.id] = _WorkOutcome.FAILED
-                    self._record_failure(
-                        failures,
-                        ScanPhase.FOLDER_RENAMES,
-                        (item.id,),
-                        ArrOperationError(
-                            f"No root folder matches media path {item.path}"
-                        ),
-                    )
-                    continue
-
                 try:
+                    if root_folder is None:
+                        raise ArrOperationError(
+                            f"No root folder matches media path {item.path}"
+                        )
                     expected_folder_name = self.adapter.get_expected_folder_name(item)
                 except ArrOperationError as error:
+                    mark_exception(span, error)
                     outcomes[item.id] = _WorkOutcome.FAILED
                     self._record_failure(
                         failures, ScanPhase.FOLDER_RENAMES, (item.id,), error
@@ -256,9 +282,11 @@ class Renamarr:
                 expected_path = PurePosixPath(root_folder) / expected_folder_name
                 if expected_path == PurePosixPath(item.path):
                     logger.debug("Media folder is already correctly named")
+                    set_outcome(span, "skipped")
                     outcomes[item.id] = _WorkOutcome.SKIPPED
                     continue
 
+                set_outcome(span, "success")
                 grouped_items.setdefault(root_folder, []).append(item)
 
         for root_folder, batch_items in grouped_items.items():
@@ -268,11 +296,15 @@ class Renamarr:
                 move_command_id = self.adapter.move_folder(batch)
                 if move_command_id is not None:
                     self._wait_for_command(
-                        move_command_id, f"folder move: {', '.join(batch.titles)}"
+                        move_command_id,
+                        "folder_move",
+                        f"folder move: {', '.join(batch.titles)}",
                     )
                 command_id = self.adapter.start_folder_rescan(batch)
                 self._wait_for_command(
-                    command_id, f"folder rescan: {', '.join(batch.titles)}"
+                    command_id,
+                    "folder_rescan",
+                    f"folder rescan: {', '.join(batch.titles)}",
                 )
             except ArrOperationError as error:
                 for item_id in batch.item_ids:
@@ -288,36 +320,57 @@ class Renamarr:
 
         return self._summarize(outcomes.values())
 
-    def _wait_for_command(self, command_id: int, description: str) -> None:
-        started_at = time.monotonic()
-        status = self.adapter.get_command_status(command_id)
+    def _wait_for_command(
+        self,
+        command_id: int,
+        command: Literal["analysis", "file_rename", "folder_move", "folder_rescan"],
+        description: str,
+    ) -> None:
+        with operation_span(
+            self._polling_tracer, "renamarr.command.wait", {"renamarr.command": command}
+        ) as span:
+            started_at = time.monotonic()
+            attempts = 0
+            while True:
+                attempts += 1
+                span.set_attribute("renamarr.poll_attempts", attempts)
+                try:
+                    status = self.adapter.get_command_status(command_id)
+                except Exception:
+                    span.set_attribute("renamarr.failure_reason", "lookup_failed")
+                    raise
+                if status.completed:
+                    break
 
-        while not status.completed:
-            elapsed_seconds = time.monotonic() - started_at
-            if self._deadline_exceeded(elapsed_seconds, inclusive=True):
-                self._raise_timeout(command_id, description)
-            time.sleep(
-                min(
-                    self.command_polling.check_interval_seconds,
-                    self.command_polling.timeout_seconds - elapsed_seconds,
+                elapsed_seconds = time.monotonic() - started_at
+                if self._deadline_exceeded(elapsed_seconds, inclusive=True):
+                    self._raise_timeout(command_id, description, span)
+                time.sleep(
+                    min(
+                        self.command_polling.check_interval_seconds,
+                        self.command_polling.timeout_seconds - elapsed_seconds,
+                    )
                 )
-            )
-            if self._deadline_exceeded(time.monotonic() - started_at, inclusive=False):
-                self._raise_timeout(command_id, description)
-            status = self.adapter.get_command_status(command_id)
+                if self._deadline_exceeded(
+                    time.monotonic() - started_at, inclusive=False
+                ):
+                    self._raise_timeout(command_id, description, span)
 
-        if not status.successful:
-            normalized_description = description[:1].upper() + description[1:]
-            raise ArrOperationError(
-                f"{normalized_description} command {command_id} completed unsuccessfully"
-            )
+            if not status.successful:
+                span.set_attribute("renamarr.failure_reason", "unsuccessful")
+                normalized_description = description[:1].upper() + description[1:]
+                raise ArrOperationError(
+                    f"{normalized_description} command {command_id} completed unsuccessfully"
+                )
+            set_outcome(span, "success")
 
     def _deadline_exceeded(self, elapsed_seconds: float, *, inclusive: bool) -> bool:
         if inclusive:
             return elapsed_seconds >= self.command_polling.timeout_seconds
         return elapsed_seconds > self.command_polling.timeout_seconds
 
-    def _raise_timeout(self, command_id: int, description: str) -> NoReturn:
+    def _raise_timeout(self, command_id: int, description: str, span: Span) -> NoReturn:
+        span.set_attribute("renamarr.failure_reason", "timeout")
         raise ArrOperationError(
             f"Timed out waiting for {description} command {command_id} "
             f"after {self.command_polling.timeout_seconds} seconds"
@@ -352,7 +405,7 @@ class Renamarr:
         item_ids: tuple[int, ...],
         error: ArrOperationError,
     ) -> None:
-        logger.error(str(error), phase=phase.value)
+        logger.error("Arr operation failed", phase=phase.value, error=str(error))
         failures.append(ScanFailure(phase, item_ids, str(error)))
 
     @staticmethod
@@ -370,23 +423,12 @@ class Renamarr:
             folder_renames=folder_renames,
             failures=tuple(failures),
         )
-        analysis_fields = {
-            "items_found": items_found,
-            "analysis_success": analysis.success,
-            "analysis_failed": analysis.failed,
-            "analysis_skipped": analysis.skipped,
-        }
-        logger.debug("Media analysis results", **analysis_fields)
-        summary = {
-            **analysis_fields,
-            "failure_count": len(result.failures),
-            "file_renames_success": file_renames.success,
-            "file_renames_failed": file_renames.failed,
-            "file_renames_skipped": file_renames.skipped,
-            "folder_renames_success": folder_renames.success,
-            "folder_renames_failed": folder_renames.failed,
-            "folder_renames_skipped": folder_renames.skipped,
-        }
+        logger.debug(
+            "Media analysis results",
+            items_found=items_found,
+            **analysis.counters(ScanPhase.ANALYSIS),
+        )
+        summary = result.counters()
         if result.successful:
             logger.info("Finished Renamarr successfully", **summary)
         else:

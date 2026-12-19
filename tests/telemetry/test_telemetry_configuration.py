@@ -1,0 +1,128 @@
+import os
+
+import pytest
+from pytest_mock import MockerFixture
+
+from renamarr.telemetry.configuration import TelemetrySettings, create_resource
+
+ENDPOINT = "http://collector.test:4318"
+
+
+@pytest.mark.parametrize(
+    ("settings", "logs", "traces"),
+    [
+        ({}, False, False),
+        ({"EXPORTER_OTLP_ENDPOINT": ENDPOINT}, True, True),
+        ({"EXPORTER_OTLP_LOGS_ENDPOINT": ENDPOINT + "/v1/logs"}, True, False),
+        ({"EXPORTER_OTLP_TRACES_ENDPOINT": ENDPOINT + "/v1/traces"}, False, True),
+        ({"EXPORTER_OTLP_ENDPOINT": ENDPOINT, "LOGS_EXPORTER": "none"}, False, True),
+        ({"EXPORTER_OTLP_ENDPOINT": ENDPOINT, "TRACES_EXPORTER": "none"}, True, False),
+        (
+            {
+                "EXPORTER_OTLP_ENDPOINT": ENDPOINT,
+                "TRACES_EXPORTER": "none",
+                "LOGS_EXPORTER": "none",
+            },
+            False,
+            False,
+        ),
+        ({"SDK_DISABLED": "TRUE", "EXPORTER_OTLP_ENDPOINT": "invalid"}, False, False),
+        ({"LOGS_EXPORTER": "otlp", "TRACES_EXPORTER": "otlp"}, False, False),
+        (
+            {
+                "EXPORTER_OTLP_LOGS_ENDPOINT": "https://collector.test/logs",
+                "EXPORTER_OTLP_LOGS_PROTOCOL": "http/protobuf",
+                "EXPORTER_OTLP_PROTOCOL": "grpc",
+            },
+            True,
+            False,
+        ),
+    ],
+)
+def test_activation(
+    settings: dict[str, str], logs: bool, traces: bool, mocker: MockerFixture
+) -> None:
+    mocker.patch.dict(
+        os.environ,
+        {f"OTEL_{key}": value for key, value in settings.items()},
+        clear=True,
+    )
+    assert TelemetrySettings.from_environment() == TelemetrySettings(logs, traces)
+
+
+@pytest.mark.parametrize(
+    "disabled",
+    [
+        {"renamarr_items"},
+        {"renamarr_polling"},
+        {"urllib3"},
+        {"renamarr_items", "renamarr_polling", "urllib3"},
+    ],
+)
+def test_detail_opt_outs_preserve_both_signals(
+    disabled: set[str], mocker: MockerFixture
+) -> None:
+    mocker.patch.dict(
+        os.environ,
+        {
+            "OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT,
+            "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS": ", ".join(
+                ["requests", *sorted(disabled), ""]
+            ),
+        },
+        clear=True,
+    )
+    assert TelemetrySettings.from_environment() == TelemetrySettings(
+        True, True, frozenset(disabled)
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("LOGS_EXPORTER", "console"),
+        ("TRACES_EXPORTER", "zipkin"),
+        ("EXPORTER_OTLP_PROTOCOL", "grpc"),
+        ("EXPORTER_OTLP_TRACES_PROTOCOL", "http/json"),
+        ("EXPORTER_OTLP_ENDPOINT", "ftp://collector.test"),
+        ("EXPORTER_OTLP_ENDPOINT", "http:///logs"),
+        ("EXPORTER_OTLP_ENDPOINT", "http://user@collector.test"),
+        ("EXPORTER_OTLP_ENDPOINT", "http://collector.test:bad"),
+        ("EXPORTER_OTLP_ENDPOINT", "https://invalid host"),
+        ("EXPORTER_OTLP_ENDPOINT", "http://collector.test:0"),
+    ],
+)
+def test_invalid_configuration_omits_values(
+    key: str, value: str, mocker: MockerFixture
+) -> None:
+    mocker.patch.dict(
+        os.environ,
+        {"OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT, f"OTEL_{key}": value},
+        clear=True,
+    )
+    with pytest.raises(SystemExit) as error:
+        TelemetrySettings.from_environment()
+    assert value not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({}, "renamarr"),
+        ({"OTEL_RESOURCE_ATTRIBUTES": "service.name=worker"}, "worker"),
+        (
+            {
+                "OTEL_SERVICE_NAME": "primary",
+                "OTEL_RESOURCE_ATTRIBUTES": "service.name=worker",
+            },
+            "primary",
+        ),
+    ],
+)
+def test_resource_identity(
+    env: dict[str, str], expected: str, mocker: MockerFixture
+) -> None:
+    mocker.patch.dict(os.environ, env, clear=True)
+    resource = create_resource()
+    assert resource.attributes["service.name"] == expected
+    assert resource.attributes["service.instance.id"]

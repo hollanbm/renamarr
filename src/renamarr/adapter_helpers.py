@@ -1,6 +1,7 @@
 from collections.abc import Callable
 
 from renamarr.exceptions import ArrOperationError
+from renamarr.telemetry.http import arr_api_call
 
 
 def require[Value](value: Value | None, message: str) -> Value:
@@ -19,6 +20,7 @@ def translate_api_error[Result, Error: Exception](
 ) -> Result:
     """Run an API action and translate expected client errors."""
     try:
-        return action()
+        with arr_api_call.set(True):
+            return action()
     except caught_exception as error:
         raise ArrOperationError(f"{verb} {service} {target} failed: {error}") from error

@@ -4,6 +4,8 @@ Renamarr writes logs to stdout and can also keep a separate file for each instan
 
 Most users can upgrade without changing any settings. If you customized logging or use log parsers, see [Migrating from Loguru](#migrating-from-loguru).
 
+Enable [OpenTelemetry](opentelemetry.md) to export operational logs and traces to a collector. With tracing enabled, local logs inside a span include `trace_id` and `span_id` in every format.
+
 ## Output formats
 
 Set `LOG_FORMAT` to `plaintext` (the default), `json`, or `logfmt`. Per-instance files inherit this setting unless you set `LOG_FILE_FORMAT`. Both settings ignore case and surrounding whitespace. An empty or unknown format stops startup with an error.

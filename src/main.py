@@ -1,13 +1,17 @@
 import os
+import signal
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from sys import exit
 from time import sleep
+from types import FrameType
 from typing import NoReturn, Protocol
 
 import schedule
 from dotenv import load_dotenv
+from opentelemetry.context import Context
+from opentelemetry.trace import Tracer
 from pyconfigparser import ConfigError, ConfigFileNotFoundError, configparser
 from schema import SchemaError
 from structlog.contextvars import bound_contextvars
@@ -20,6 +24,9 @@ from renamarr.healthcheck.health_reporter import HealthReporter
 from renamarr.logging_config import LoggingConfigurator
 from renamarr.models.command import CommandPollingSettings
 from renamarr.renamarr import Renamarr
+from renamarr.telemetry.configuration import TelemetrySettings, telemetry
+from renamarr.telemetry.http import arr_destination
+from renamarr.telemetry.tracing import mark_exception, record_scan
 
 logger = get_logger("renamarr.main")
 
@@ -82,12 +89,25 @@ class Main:
         load_dotenv(".env.local")
         self._health_reporter = HealthReporter()
         self._logging_configurator = LoggingConfigurator()
-        self._logging_configurator.configure_stdout()
+        self._settings = TelemetrySettings.from_environment()
+        self._logging_configurator.configure_stdout(correlate=self._settings.traces)
+        self._tracer: Tracer
 
     def __renamarr_job(self, service: ArrService, config: _ArrInstanceConfig) -> None:
         with (
             self._health_reporter.running_job(),
             bound_contextvars(service=service.value, instance=config.name),
+            arr_destination.set(config.url),
+            self._tracer.start_as_current_span(
+                "renamarr.scan",
+                context=Context(),
+                attributes={
+                    "renamarr.service": service.value,
+                    "renamarr.instance": config.name,
+                },
+                record_exception=False,
+                set_status_on_exception=False,
+            ) as span,
         ):
             uses_deprecated_hourly_job = hasattr(config.renamarr, "hourly_job")
             if uses_deprecated_hourly_job:
@@ -99,16 +119,20 @@ class Main:
                     api_key=config.api_key,
                 )
                 try:
-                    Renamarr(
+                    result = Renamarr(
                         name=config.name,
                         adapter=adapter,
                         analyze_files=config.renamarr.analyze_files,
                         rename_folders=config.renamarr.rename_folders,
                         command_polling=config.renamarr.command_polling,
+                        tracer=self._tracer,
+                        disabled_instrumentations=self._settings.disabled_instrumentations,
                     ).scan()
+                    record_scan(span, result)
                 finally:
                     adapter.close()
-            except Exception:
+            except Exception as error:
+                mark_exception(span, error)
                 logger.exception("Unexpected failure while running Renamarr")
             finally:
                 if uses_deprecated_hourly_job:
@@ -132,6 +156,12 @@ class Main:
             sleep(1)
 
     def start(self) -> None:
+        """Run one-shot or scheduled jobs within the telemetry lifetime."""
+        with telemetry(self._settings) as tracer:
+            self._tracer = tracer
+            self._start()
+
+    def _start(self) -> None:
         config_dir = os.getenv("CONFIG_DIR", "/")
         try:
             with set_directory(config_dir):
@@ -216,5 +246,16 @@ def set_directory(path: str) -> Generator[None]:
         os.chdir(oldpwd)
 
 
-if __name__ == "__main__":  # pragma nocover
-    Main().start()  # pragma: no cover
+def _terminate(signum: int, _frame: FrameType | None) -> NoReturn:
+    raise SystemExit(128 + signum)
+
+
+def run() -> None:
+    """Let container termination unwind the active job and flush telemetry."""
+    signal.signal(signal.SIGTERM, _terminate)
+    signal.signal(signal.SIGINT, _terminate)
+    Main().start()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    run()

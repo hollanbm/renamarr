@@ -12,6 +12,10 @@ dependencies = [
   "pydantic>=2,<3",
   "radarr>=1.2.1",
   "structlog>=26.1,<27",
+  "opentelemetry-api>=1.46.2,<2",
+  "opentelemetry-sdk>=1.46.2,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.46.2,<2",
+  "opentelemetry-instrumentation-urllib3>=0.67b2,<1",
 ]
 
 [dependency-groups]

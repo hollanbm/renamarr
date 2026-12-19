@@ -13,6 +13,8 @@ from structlog import processors, stdlib
 from structlog.dev import ConsoleRenderer
 from structlog.typing import EventDict, Processor, WrappedLogger
 
+from renamarr.telemetry.logging import add_trace_context
+
 logger = stdlib.get_logger("renamarr")
 _logfmt = processors.LogfmtRenderer()
 
@@ -90,7 +92,7 @@ class LoggingConfigurator:
         except ValueError:
             raise SystemExit("LOG_BACKUP_COUNT must be a positive integer") from None
 
-    def configure_stdout(self) -> None:
+    def configure_stdout(self, *, correlate: bool = False) -> None:
         """Reset Renamarr handlers and configure the shared event processors."""
         shared: list[Processor] = [
             stdlib.filter_by_level,
@@ -100,6 +102,8 @@ class LoggingConfigurator:
                 fmt="iso" if self._utc else "%Y-%m-%dT%H:%M:%S.%f%:z", utc=self._utc
             ),
         ]
+        if correlate:
+            shared.append(add_trace_context)
         if self._level == "DEBUG":
             shared.append(
                 processors.CallsiteParameterAdder(
