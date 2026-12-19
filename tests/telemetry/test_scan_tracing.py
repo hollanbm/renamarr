@@ -231,6 +231,7 @@ def test_analysis_wait_includes_all_status_attempts(
     [wait] = waits
     [analysis] = [s for s in spans if s.name == "renamarr.analysis"]
     assert wait.parent == analysis.context
+    assert analysis.attributes
     assert not wait.events and not wait.status.description
     assert wait.attributes and wait.attributes["renamarr.command"] == "analysis"
     assert (
@@ -238,9 +239,11 @@ def test_analysis_wait_includes_all_status_attempts(
         == adapter.get_command_status.call_count
     )
     if scenario == "success":
+        assert analysis.attributes["renamarr.outcome"] == "success"
         assert wait.attributes["renamarr.outcome"] == "success"
         assert "renamarr.failure_reason" not in wait.attributes
     else:
+        assert analysis.attributes["renamarr.outcome"] == "failed"
         assert wait.status.status_code == StatusCode.ERROR
         assert wait.attributes["renamarr.outcome"] == "failed"
         assert wait.attributes["renamarr.failure_reason"] == scenario

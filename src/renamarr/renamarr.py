@@ -30,7 +30,7 @@ _NOOP_TRACER = NoOpTracer()
 
 
 class _WorkOutcome(StrEnum):
-    SUCCEEDED = "succeeded"
+    SUCCEEDED = "success"
     FAILED = "failed"
     SKIPPED = "skipped"
 
