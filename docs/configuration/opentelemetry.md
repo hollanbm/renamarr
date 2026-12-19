@@ -13,7 +13,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
 ```
 
-Recreate the container with `docker compose up -d`. The next instance run sends logs to `/v1/logs` and traces to `/v1/traces`. Renamarr still writes to stdout and any enabled instance files. Neither local log format affects OTLP.
+Recreate the container with `docker compose up -d`. The next instance run sends logs to `/v1/logs` and traces to `/v1/traces`. Traces can include titles, paths, IDs, and hostnames. Review [trace exclusions](#excluding-trace-data) before sending data to a shared collector. Renamarr still writes to stdout and any enabled instance files. Neither local log format affects OTLP.
 
 If you already collect container logs, avoid sending the same logs to the same backend twice. You can keep collecting stdout and enable **traces only**.
 
@@ -47,6 +47,7 @@ A shared endpoint enables both signals. A signal-specific endpoint overrides the
 | `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_COMPRESSION`           | Export timeout in seconds and compression, such as `gzip`. SDK defaults apply when omitted.         |
 | `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`                         | SDK sampling strategy and optional argument. All new root traces are sampled by default.            |
 | `RENAMARR_TRACE_DETAIL`                                                  | Use `compact` (default) or `full` for [detailed troubleshooting](#controlling-trace-volume).        |
+| `RENAMARR_TRACE_EXCLUDE`                                                 | Comma-separated [trace field categories](#excluding-trace-data) to omit. Empty by default.          |
 | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS`                                  | Comma-separated [instrumentation identifiers](#controlling-trace-volume) to disable in either mode. |
 | `LOG_LEVEL`                                                              | Minimum severity for both local and exported logs. Default `INFO`.                                  |
 
@@ -131,19 +132,41 @@ For example, set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=renamarr_polling,urllib3
 
 Renamarr automatically instruments urllib3 calls to the active Sonarr or Radarr instance. Requests carry trace context even when compact mode omits the client span. Use full mode to follow every request across downstream services.
 
+### Excluding trace data
+
+By default, both compact and full traces include all available structured details on the spans they retain. **Arr API keys are always excluded.** Renamarr removes API key query parameters and redacts the active key from text fields. It does not capture raw request or response bodies, complete headers, URL credentials, or stack traces.
+
+Use `RENAMARR_TRACE_EXCLUDE` to omit fields without dropping spans. For example, this configuration keeps timings, HTTP status codes, route templates, and batch counts while removing media details, hostnames, and error details.
+
+```yaml
+environment:
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+  RENAMARR_TRACE_EXCLUDE: titles,paths,ids,host,query,errors
+```
+
+| Category   | Fields removed from traces                                                                   |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| `titles`   | Media titles and batch descriptions, which can also contain titles                           |
+| `paths`    | Media folder paths, batch root folders, and HTTP request paths                               |
+| `ids`      | Media, file, and command IDs, plus request paths and query strings that can contain IDs      |
+| `host`     | Arr hostnames or IP addresses and ports                                                      |
+| `instance` | Configured Arr instance name                                                                 |
+| `batches`  | Batch descriptions, root folders, counts, and ID lists                                       |
+| `commands` | Command category, ID, poll count, and request paths that can contain command IDs             |
+| `query`    | HTTP query parameters                                                                        |
+| `http`     | URL scheme, request path, query, protocol version, body sizes, content types, and user agent |
+| `errors`   | Error type, exception message, and command failure reason                                    |
+
+Categories are case-insensitive. Renamarr ignores surrounding whitespace and rejects unknown categories at startup when tracing is enabled. Any exclusion also removes free-form exception messages because they can repeat excluded values. Span names, trace and span IDs, outcomes, HTTP methods, status codes, and route templates remain available.
+
 ### Exported data
 
-**Traces can include media titles and paths.** During file previews, file verification, and folder previews, Renamarr attaches `renamarr.media.title` and `renamarr.media.path` to item spans and their HTTP requests. The path is the current movie or series folder reported by Radarr or Sonarr. You can search these attributes without matching a span name.
+- **Media.** Item spans and their HTTP requests carry `renamarr.media.title`, `renamarr.media.path`, and `renamarr.media.id`. The path is the current movie or series folder. Compact traces retain these fields on slow or failed item requests.
+- **Batches and commands.** Submissions, waits, and status requests share `renamarr.batch.*` fields for the affected items and files. Command waits and polls also include `renamarr.command.id`.
+- **HTTP.** Item and HTTP spans identify the configured host in `server.address`. HTTP spans include `server.port`, `url.scheme`, `url.path`, and `url.query` when available. For example, a poll can have the route template `/api/v3/command/{id}` and the actual path `/api/v3/command/42`. Body sizes describe byte counts only.
+- **Errors.** Failed operations can include `error.type` and `exception.message`. For Arr API failures, Renamarr uses the response reason when available.
 
-Compact traces include these fields on slow or failed requests for a single item. In full mode, disabling `renamarr_items` still leaves the fields on the corresponding HTTP spans. To omit media details from traces, disable both `renamarr_items` and `urllib3`. Scan summaries, phase summaries, and shared commands omit media details in either mode.
-
-OTLP logs omit media titles and paths. They include operational messages, the configured instance name, service, phase, and numeric counters such as `renamarr.items_found`, `renamarr.failure_count`, and `renamarr.file_renames.success`. Root spans carry the same run totals. Renamarr excludes item IDs, batch descriptions, raw exception details, and tracebacks from both signals. Local logs can contain those troubleshooting details.
-
-Item and HTTP spans include the configured Sonarr or Radarr host in `server.address`. For example, `https://arr.example.org:8989/sonarr` produces `arr.example.org`. If you configure an IP address, that address appears in the field. Renamarr keeps the host out of OTLP logs and span names.
-
-Renamarr excludes raw HTTP URLs, ports, credentials, headers, bodies, and exception messages from exported client spans. It leaves any existing external urllib3 instrumentation in place. If you run a separate instrumentation agent, review that agent's capture and export settings independently.
-
-Choose non-sensitive instance names and resource attributes. The SDK sends configured resource attributes to the collector. OTLP headers authenticate requests and are not log attributes.
+Trace exclusions do not change local logs, OTLP logs, or resource attributes. OTLP logs contain operational messages, instance and service names, phases, and numeric counters. Local logs can include troubleshooting details. Choose non-sensitive instance names and resource attributes. If you run a separate instrumentation agent, review its capture and export settings independently.
 
 ## Grafana Alloy example
 
