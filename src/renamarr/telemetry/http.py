@@ -1,0 +1,89 @@
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from urllib.parse import urlsplit
+
+from opentelemetry.instrumentation.urllib3 import URLLib3Instrumentor
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.trace import SpanKind, Status, StatusCode
+
+arr_destination = ContextVar("arr_destination", default="")
+arr_api_call = ContextVar("arr_api_call", default=False)
+_HTTP_FIELDS = {
+    "http.method",
+    "http.request.method",
+    "http.status_code",
+    "http.response.status_code",
+}
+
+
+def _filtered_url(url: str) -> str:
+    """Exclude unrelated requests before urllib3 injects trace headers."""
+    base = arr_destination.get()
+    if not base or not arr_api_call.get():
+        return "excluded"
+    try:
+        destination = urlsplit(base)
+        port = destination.port
+    except ValueError:
+        return "excluded"
+    default_port = {"http": 80, "https": 443}.get(destination.scheme)
+    suffix = f":{port}" if port and port != default_port else ""
+    origin = f"{destination.scheme}://{destination.hostname}{suffix}"
+    if url.startswith(f"{origin}{destination.path.rstrip('/')}/"):
+        return "http://arr.invalid/"
+    return "excluded"
+
+
+@contextmanager
+def instrument_arr_http(provider: TracerProvider) -> Generator[None]:
+    """Own the urllib3 wrapper only when it was installed by Renamarr."""
+    instrumentor = URLLib3Instrumentor()
+    if instrumentor.is_instrumented_by_opentelemetry:
+        yield
+        return
+    instrumentor.instrument(
+        tracer_provider=provider,
+        url_filter=_filtered_url,
+        excluded_urls="^excluded$",
+        captured_request_headers=[],
+        captured_response_headers=[],
+    )
+    try:
+        yield
+    finally:
+        instrumentor.uninstrument()
+
+
+class RenamarrSpanProcessor(BatchSpanProcessor):
+    """Restrict automatic client spans to operational data before queueing."""
+
+    def on_end(self, span: ReadableSpan) -> None:
+        """Discard connection details, exception events and status descriptions."""
+        if span.kind == SpanKind.CLIENT:
+            attributes = {
+                key: value
+                for key, value in (span.attributes or {}).items()
+                if key in _HTTP_FIELDS
+            }
+            if span.status.status_code == StatusCode.ERROR:
+                attributes["error.type"] = str(
+                    attributes.get(
+                        "http.response.status_code",
+                        attributes.get("http.status_code", "transport_error"),
+                    )
+                )
+            span = ReadableSpan(
+                name=span.name,
+                context=span.context,
+                parent=span.parent,
+                resource=span.resource,
+                attributes=attributes,
+                kind=span.kind,
+                status=Status(span.status.status_code),
+                start_time=span.start_time,
+                end_time=span.end_time,
+                instrumentation_scope=span.instrumentation_scope,
+            )
+        super().on_end(span)

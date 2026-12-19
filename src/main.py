@@ -25,6 +25,7 @@ from renamarr.logging_config import LoggingConfigurator
 from renamarr.models.command import CommandPollingSettings
 from renamarr.renamarr import Renamarr
 from renamarr.telemetry.configuration import TelemetrySettings, telemetry
+from renamarr.telemetry.http import arr_destination
 from renamarr.telemetry.tracing import mark_exception, record_scan
 
 logger = get_logger("renamarr.main")
@@ -96,6 +97,7 @@ class Main:
         with (
             self._health_reporter.running_job(),
             bound_contextvars(service=service.value, instance=config.name),
+            arr_destination.set(config.url),
             self._tracer.start_as_current_span(
                 "renamarr.scan",
                 context=Context(),

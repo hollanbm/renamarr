@@ -28,8 +28,36 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
     requests: dict[str, list[bytes]] = {}
 
     class Receiver(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            route = self.path.partition("?")[0].split("/")[-1]
+            payload = {
+                "mediamanagement": {"enableMediaInfo": True},
+                "731": {"status": "completed", "result": "successful"},
+                "rename": [],
+            }.get(route, [{"id": 91824, "title": "private", "path": "/private"}])
+            if route == "rename" and self.path.startswith("/private/sonarr"):
+                self.respond({"message": "private error"}, 400)
+            else:
+                self.respond(payload)
+
+        def respond(self, payload: object, status: int = 200) -> None:
+            body = json.dumps(payload).encode()
+            requests.setdefault(self.path, []).append(
+                self.headers.get("traceparent", "").encode()
+            )
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Test", "private")
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_POST(self) -> None:
             body = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path.endswith("/command"):
+                self.respond({"id": 731})
+                return
+            assert "traceparent" not in self.headers
             assert self.headers["Content-Type"] == "application/x-protobuf"
             assert self.headers["X-Test"] == "loopback"
             requests.setdefault(self.path, []).append(body)
@@ -165,3 +193,87 @@ def test_rejected_export_preserves_configuration_exit(
     assert error.value.code == 1
     assert set(receiver) == {"/reject"}
     assert b"private" not in receiver["/reject"][0]
+
+
+@pytest.mark.parametrize("disabled", ["", "renamarr_items,renamarr_polling", "urllib3"])
+def test_generated_arr_clients_export_only_safe_http_spans(
+    receiver: dict[str, list[bytes]],
+    disabled: str,
+    mocker: MockerFixture,
+    restore_default_logger: None,
+) -> None:
+    os.environ.update(
+        OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=disabled,
+        OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_REQUEST=".*",
+        OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_RESPONSE=".*",
+    )
+    config = configparser.get_config(
+        CONFIG_SCHEMA, config_dir="tests/fixtures", file_name="disabled.yml"
+    )
+    for instance in (config.sonarr[0], config.radarr[0]):
+        instance.url = (
+            f"{os.environ['OTEL_EXPORTER_OTLP_ENDPOINT']}/private/{instance.name}"
+        )
+        instance.renamarr.enabled = True
+        instance.renamarr.schedule.enabled = False
+        instance.renamarr.analyze_files = True
+        instance.renamarr.rename_folders = False
+        instance.renamarr.log_to_file = False
+    mocker.patch("main.configparser.get_config", return_value=config)
+
+    Main().start()
+
+    exported = [
+        body for route in ("/v1/logs", "/v1/traces") for body in receiver[route]
+    ]
+    assert all(b"private" not in body and b"127.0.0.1" not in body for body in exported)
+    spans = {
+        span.span_id: span
+        for body in receiver["/v1/traces"]
+        for resource in ExportTraceServiceRequest.FromString(body).resource_spans
+        for scope in resource.scope_spans
+        for span in scope.spans
+    }
+    requests = {
+        path: headers
+        for path, headers in receiver.items()
+        if path.startswith("/private/")
+    }
+    assert len(requests) == 10
+    clients = [s for s in spans.values() if s.kind == s.SPAN_KIND_CLIENT]
+    if disabled == "urllib3":
+        assert not clients
+        assert all(headers == [b""] for headers in requests.values())
+        return
+    assert len(clients) == len(requests)
+    for path, (header,) in requests.items():
+        _, trace_id, span_id, _ = header.decode().split("-")
+        span = spans[bytes.fromhex(span_id)]
+        assert span.trace_id.hex() == trace_id
+        parent = spans[span.parent_span_id]
+        assert span.trace_id == parent.trace_id
+        assert span.name == ("POST" if path.endswith("/command") else "GET")
+        assert not span.events and not span.status.message
+        fields = {attr.key: attr.value for attr in span.attributes}
+        assert fields.keys() <= {
+            "http.method",
+            "http.status_code",
+            "http.request.method",
+            "http.response.status_code",
+            "error.type",
+        }
+        code = fields.get("http.status_code") or fields["http.response.status_code"]
+        failed = "/sonarr/" in path and "/rename" in path
+        assert code.int_value == (400 if failed else 200)
+        if failed:
+            assert fields["error.type"].string_value == "400"
+        if path.endswith("/731") and not disabled:
+            assert parent.name == "renamarr.command.wait"
+        elif "/rename" in path:
+            assert parent.name == (
+                "renamarr.file_renames" if disabled else "renamarr.item"
+            )
+        elif path.endswith(("/movie", "/series")):
+            assert parent.name == "renamarr.discovery"
+        else:
+            assert parent.name == "renamarr.analysis"

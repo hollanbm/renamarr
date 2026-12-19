@@ -13,9 +13,9 @@ from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import OTELResourceDetector, Resource
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import NoOpTracer, Tracer
 
+from renamarr.telemetry.http import RenamarrSpanProcessor, instrument_arr_http
 from renamarr.telemetry.logging import TelemetryHandler
 
 _SHUTDOWN_SECONDS = 3
@@ -148,8 +148,10 @@ def telemetry(settings: TelemetrySettings) -> Generator[Tracer]:
             if settings.traces:
                 traces = TracerProvider(resource=resource, shutdown_on_exit=False)
                 cleanup.callback(_shutdown, traces)
-                traces.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+                traces.add_span_processor(RenamarrSpanProcessor(OTLPSpanExporter()))
                 tracer = traces.get_tracer("renamarr")
+                if "urllib3" not in settings.disabled_instrumentations:
+                    cleanup.enter_context(instrument_arr_http(traces))
             if settings.logs:
                 logs = LoggerProvider(resource=resource, shutdown_on_exit=False)
                 cleanup.callback(_shutdown, logs)
