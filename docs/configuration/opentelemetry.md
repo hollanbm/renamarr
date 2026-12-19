@@ -34,20 +34,21 @@ environment:
 
 A shared endpoint enables both signals. A signal-specific endpoint overrides the shared URL for that signal and must include the full path. Without a shared endpoint, only signals with their own endpoint are eligible. Setting an exporter to `none` takes precedence over either URL.
 
-| Variable                                                                 | Behavior                                                                                                                      |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `OTEL_SDK_DISABLED`                                                      | Set to `true` to disable both signals and local correlation.                                                                  |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`                                            | Base HTTP or HTTPS URL. The SDK appends each signal's path.                                                                   |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Complete URLs for the respective signals.                                                                                     |
-| `OTEL_LOGS_EXPORTER`, `OTEL_TRACES_EXPORTER`                             | Accept `otlp` or `none`. Selecting `otlp` alone does not enable a default localhost endpoint.                                 |
-| `OTEL_EXPORTER_OTLP_PROTOCOL`                                            | Only `http/protobuf` is supported, including signal-specific overrides.                                                       |
-| `OTEL_SERVICE_NAME`                                                      | Overrides the resource's `service.name`, which defaults to `renamarr`.                                                        |
-| `OTEL_RESOURCE_ATTRIBUTES`                                               | Comma-separated resource key/value pairs shared by logs and traces.                                                           |
-| `OTEL_EXPORTER_OTLP_HEADERS`                                             | Request headers supplied at runtime. Use the SDK's URL-encoded header format.                                                 |
-| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_COMPRESSION`           | Export timeout in seconds and compression, such as `gzip`. SDK defaults apply when omitted.                                   |
-| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`                         | SDK sampling strategy and optional argument. All new root traces are sampled by default.                                      |
-| `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS`                                  | Comma-separated [trace details](#controlling-trace-volume) to disable. All details are enabled by default when tracing is on. |
-| `LOG_LEVEL`                                                              | Minimum severity for both local and exported logs. Default `INFO`.                                                            |
+| Variable                                                                 | Behavior                                                                                            |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `OTEL_SDK_DISABLED`                                                      | Set to `true` to disable both signals and local correlation.                                        |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`                                            | Base HTTP or HTTPS URL. The SDK appends each signal's path.                                         |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Complete URLs for the respective signals.                                                           |
+| `OTEL_LOGS_EXPORTER`, `OTEL_TRACES_EXPORTER`                             | Accept `otlp` or `none`. Selecting `otlp` alone does not enable a default localhost endpoint.       |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`                                            | Only `http/protobuf` is supported, including signal-specific overrides.                             |
+| `OTEL_SERVICE_NAME`                                                      | Overrides the resource's `service.name`, which defaults to `renamarr`.                              |
+| `OTEL_RESOURCE_ATTRIBUTES`                                               | Comma-separated resource key/value pairs shared by logs and traces.                                 |
+| `OTEL_EXPORTER_OTLP_HEADERS`                                             | Request headers supplied at runtime. Use the SDK's URL-encoded header format.                       |
+| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_COMPRESSION`           | Export timeout in seconds and compression, such as `gzip`. SDK defaults apply when omitted.         |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`                         | SDK sampling strategy and optional argument. All new root traces are sampled by default.            |
+| `RENAMARR_TRACE_DETAIL`                                                  | Use `compact` (default) or `full` for [detailed troubleshooting](#controlling-trace-volume).        |
+| `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS`                                  | Comma-separated [instrumentation identifiers](#controlling-trace-volume) to disable in either mode. |
+| `LOG_LEVEL`                                                              | Minimum severity for both local and exported logs. Default `INFO`.                                  |
 
 Use `OTEL_EXPORTER_OTLP_LOGS_*` or `OTEL_EXPORTER_OTLP_TRACES_*` for signal-specific transport settings. See the [OTLP exporter specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) and [SDK environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/).
 
@@ -85,52 +86,50 @@ Omit the CA mount and certificate setting for a publicly trusted certificate. Fo
 
 ## Traces and logs
 
-Each immediate or scheduled instance run starts a separate `renamarr.scan` trace. The root span covers adapter creation, the scan, and adapter cleanup. This example shows a scan that renames files and polls for completion twice.
+Each immediate or scheduled instance run starts a separate `renamarr.scan` trace. The root span covers adapter creation, the scan, and adapter cleanup. By default, Renamarr exports a **compact trace**. This example shows a slow preview followed by a file rename and a command wait.
 
 ```text
 renamarr.scan
 ├── renamarr.analysis
 ├── renamarr.discovery
-│   └── GET
 ├── renamarr.file_renames
-│   ├── renamarr.item (file_preview)
-│   │   └── GET
-│   ├── POST
-│   ├── renamarr.command.wait
-│   │   ├── GET
-│   │   └── GET
-│   └── renamarr.item (file_verification)
-│       └── GET
+│   ├── GET /api/v3/rename
+│   ├── POST /api/v3/command
+│   └── renamarr.command.wait
 └── renamarr.folder_renames
 ```
 
-Inspect `renamarr.outcome` for `success`, `failed`, or `skipped`. A partial failure marks the affected phase and scan as errors. Phases never reached after an early exit are absent.
+Inspect `renamarr.outcome` and the phase counters to find failed or skipped work. Partial failures mark the phase and scan as errors. Phases never reached after an early exit are absent.
 
-- Each `renamarr.item` span measures one operation on a single media item. The `renamarr.operation` field identifies `file_preview`, `file_verification`, or `folder_preview`. A successful preview means Renamarr found work to do. Shared batch submissions and waits belong to the phase.
-- Each `renamarr.command.wait` span covers the entire wait, including sleep intervals. The `renamarr.command` field identifies `analysis`, `file_rename`, `folder_move`, or `folder_rescan`. The `renamarr.poll_attempts` count includes the initial lookup and any failed lookup. On failure, check `renamarr.failure_reason` for `timeout`, `unsuccessful`, or `lookup_failed`.
-- Renamarr automatically instruments urllib3 calls to the active Sonarr or Radarr instance. Client spans show the method, duration, response status when available, and error classification. These requests carry trace context so downstream services can join the trace.
+- **HTTP summaries** include all instrumented requests in a phase, including polls and fast reads. Inspect `renamarr.http.requests`, `renamarr.http.failed`, and `renamarr.http.slow` for counts. The fields `renamarr.http.total_ms` and `renamarr.http.max_ms` show cumulative request time and the longest request.
+- **HTTP spans** in compact mode show writes, failed requests, and calls taking at least 500 ms. Use `renamarr.service`, `renamarr.instance`, `renamarr.operation`, and `url.template` to identify a call. For example, `GET /api/v3/command/{id}` has the operation `command_status`. Errors include the HTTP status code or `transport_error` when no response was received.
+- **Command waits** include the initial lookup, subsequent polls, and sleep intervals. Each `renamarr.command.wait` records `renamarr.command` and `renamarr.poll_attempts`, including failed lookups. Check `renamarr.failure_reason` for `timeout`, `unsuccessful`, or `lookup_failed`.
 
-Local logs include the hexadecimal `trace_id` and `span_id` of the innermost active span. OTLP logs carry the corresponding native IDs. The final summary links to the root span. Logs outside a scan have no scan IDs. Unsampled traces can still produce correlated logs even though no trace is stored.
+Local logs include the hexadecimal `trace_id` and `span_id` of the innermost active span. OTLP logs carry the corresponding native IDs. Item logs in compact mode link to the phase. The final summary links to the root span. Logs outside a scan have no scan IDs. Unsampled traces can still produce correlated logs even though no trace is stored.
 
 ### Controlling trace volume
 
-Large libraries can generate thousands of spans per scan. Use `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` to omit details from every scan, or use [sampling](#resources-and-sampling) to keep detailed traces for a fraction of scans.
-
-| Identifier         | What it disables                                                   |
-| ------------------ | ------------------------------------------------------------------ |
-| `renamarr_items`   | Individual item spans                                              |
-| `renamarr_polling` | Command wait spans                                                 |
-| `urllib3`          | Automatic HTTP client spans and trace header injection by Renamarr |
-
-For example, keep scan, phase, and command wait spans while turning off item and HTTP spans.
+For troubleshooting, set `RENAMARR_TRACE_DETAIL` to `full` to include every instrumented Arr request and individual item spans. This can generate thousands of spans per scan. Return to `compact` by removing the setting or use [sampling](#resources-and-sampling) to keep a fraction of scans.
 
 ```yaml
 environment:
   OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
-  OTEL_PYTHON_DISABLED_INSTRUMENTATIONS: renamarr_items,urllib3
+  RENAMARR_TRACE_DETAIL: full
 ```
 
-Each setting works independently. If you disable polling spans alone, status requests still appear under the phase. To keep only scan and phase spans, list all three identifiers. These settings do not change scan behavior or log export.
+In full mode, each `renamarr.item` span measures a `file_preview`, `file_verification`, or `folder_preview` operation. A successful preview means Renamarr found work to do. Shared batch submissions and waits belong to the phase.
+
+Use `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` to disable individual features. These opt-outs take precedence over the selected detail level.
+
+| Identifier         | What it disables                                                   |
+| ------------------ | ------------------------------------------------------------------ |
+| `renamarr_items`   | Individual item spans in full mode                                 |
+| `renamarr_polling` | Command wait spans                                                 |
+| `urllib3`          | HTTP spans, HTTP summaries, and trace header injection by Renamarr |
+
+For example, set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=renamarr_polling,urllib3` in compact mode to keep only scan and phase spans. If you previously disabled polling to reduce volume, remove `renamarr_polling` to restore one span per command wait.
+
+Renamarr automatically instruments urllib3 calls to the active Sonarr or Radarr instance. Requests carry trace context even when compact mode omits the client span. Use full mode to follow every request across downstream services.
 
 ### Exported data
 
