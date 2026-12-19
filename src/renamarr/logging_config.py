@@ -46,6 +46,7 @@ def _formatter(output: LogFormat, *, colors: bool) -> stdlib.ProcessorFormatter:
             colors=colors,
             event_key="message",
             pad_level=False,
+            pad_event_to=0,
             exception_formatter=structlog.dev.plain_traceback,
         )
     return stdlib.ProcessorFormatter(

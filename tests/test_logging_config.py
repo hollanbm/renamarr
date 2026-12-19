@@ -53,7 +53,7 @@ def _assert_format(line: str, output: LogFormat) -> None:
             assert "event=" not in text
             assert "level=info" in text
         else:
-            assert "[info] Starting scan" in text
+            assert re.search(r"\[info\] Starting scan \S", text)
             assert "message=" not in text
 
 
