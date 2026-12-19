@@ -14,6 +14,10 @@ Check for file rename failures first. A failed file rename skips all folder work
 
 Check that the configuration is mounted at `/config/config.yml`, that each instance has an [API key](../configuration/api-keys.md), and that you enabled the intended jobs. The process exits after startup jobs finish unless at least one job has a [recurring schedule](../configuration/scheduling.md).
 
+## Log rotation settings are ignored
+
+Remove `LOG_ROTATION` and `LOG_RETENTION` from the environment. Set `LOG_BACKUP_COUNT` to a positive integer and recreate the container. See the [logging migration guide](../configuration/logging.md#migrating-from-loguru) for changes to rotation timing, retention, and log fields.
+
 ## No log files appear
 
 Check `docker compose logs renamarr` for warnings. Confirm that `log_to_file` is enabled and that the container user can write to the [log mount](docker.md#read-only-root-filesystem). For more detail set `LOG_LEVEL` to `DEBUG`.

@@ -1,14 +1,8 @@
 # Logging
 
-Logs are always written to stdout.
+Renamarr writes logs to stdout and can also keep a separate file for each instance. Each scan ends with an `INFO` summary on success or an `ERROR` summary on failure. Set `LOG_LEVEL=DEBUG` to see analysis results and source locations.
 
-Each successful run ends with file and folder rename totals in the following format:
-
-```text
-Finished Renamarr successfully | file renames: [ success=0, failed=0, skipped=373 ] | folder renames: [ success=0, failed=0, skipped=373 ]
-```
-
-Failed runs report the same totals at `ERROR` level after their individual errors. At `DEBUG` level, each run also reports its item count and analysis outcomes.
+Upgrading an existing installation? Review the [logging migration guide](#migrating-from-loguru) before updating log parsers and rotation settings.
 
 ## Output formats
 
@@ -31,33 +25,33 @@ Restart Renamarr after changing the environment. With Docker Compose, recreate t
 Plaintext stdout uses ANSI colors even when redirected. File logging disables colors for all formats.
 
 ```text
-2026-12-18 14:30:00.123 | INFO | shows | Starting Renamarr
+2026-12-19T04:50:34.554856Z [info     ] Starting Renamarr              instance=shows service=sonarr
 ```
 
 ### JSON
 
 ```json
-{"timestamp":"2026-12-18T14:30:00.123Z","level":"INFO","service":"sonarr","instance":"shows","message":"Starting Renamarr"}
+{"service": "sonarr", "instance": "shows", "event": "Starting Renamarr", "level": "info", "timestamp": "2026-12-19T04:50:34.555127Z"}
 ```
 
 ### Logfmt
 
 ```text
-timestamp=2026-12-18T14:30:00.123Z level=INFO service=sonarr instance=shows message="Starting Renamarr"
+service=sonarr instance=shows event="Starting Renamarr" level=info timestamp=2026-12-19T04:50:34.555191Z
 ```
 
 ### Structured fields
 
 JSON and logfmt emit one record per line, including when a message or traceback contains line breaks. Both formats omit unavailable context and disable terminal colors.
 
-| Fields                                     | When included                                                              |
-| ------------------------------------------ | -------------------------------------------------------------------------- |
-| `timestamp`, `level`, `message`            | Every record. Timestamps use UTC with millisecond precision.               |
-| `service`, `instance`, `item`              | When the service, instance name, or individual item title is available.    |
-| `module`, `function`, `line`               | Every record when `LOG_LEVEL=DEBUG`.                                       |
-| `exception_type`, `exception`, `traceback` | Records with an attached exception. Tracebacks omit local variable values. |
+| Fields                          | When included                                                              |
+| ------------------------------- | -------------------------------------------------------------------------- |
+| `timestamp`, `level`, `event`   | Every record. Timestamps use ISO 8601 UTC. Levels are lowercase.           |
+| `service`, `instance`, `item`   | When the service, instance name, or individual item title is available.    |
+| `module`, `func_name`, `lineno` | Every record when `LOG_LEVEL=DEBUG`.                                       |
+| `exception`                     | Records with an attached exception. Tracebacks omit local variable values. |
 
-The final `INFO` or `ERROR` summary includes these numeric fields even when debug logging is off.
+The final `info` or `error` summary includes these numeric fields in every format. The `debug` analysis event also includes `items_found` and the three analysis counts.
 
 - `items_found` and `failure_count`
 - `analysis_success`, `analysis_failed`, `analysis_skipped`
@@ -73,19 +67,27 @@ When enabled, logs for that instance are written under `LOG_DIR` (`/logs` by def
 - `sonarr/<name>.log`
 - `radarr/<name>.log`
 
-_Don't forget to mount /logs outside the container to persist log files_
+Mount a writable directory at `/logs` to persist files. Check the [container user and volume permissions](../operations/docker.md#read-only-root-filesystem) when choosing the host directory.
 
-_To avoid permission issues when creating log files, set the user option in docker-compose to match the desired runtime UID/GID._
+### Rotation
+
+Each instance rotates its active log on the first write after midnight UTC. Idle days produce no empty archives. By default, Renamarr keeps seven rotated files per instance in addition to the active file. For example, `shows.log` might rotate to `shows.log.2026-12-18`. Cleanup runs during rollover.
 
 ## Environment variables
 
-| Environment Variable | Description                                                                                           | Default               |
-| -------------------- | ----------------------------------------------------------------------------------------------------- | --------------------- |
-| `LOG_LEVEL`          | Log level passed to Loguru for stdout and file sinks. `DEBUG` also adds source location to log lines. | `INFO`                |
-| `LOG_FORMAT`         | Output format for stdout and the default for files. Accepts `plaintext`, `json`, or `logfmt`.         | `plaintext`           |
-| `LOG_FILE_FORMAT`    | Optional format override for all enabled log files. Accepts the same values as `LOG_FORMAT`.          | Inherits `LOG_FORMAT` |
-| `LOG_DIR`            | Directory containing per-instance log files.                                                          | `/logs`               |
-| `LOG_ROTATION`       | Rotation schedule passed to Loguru for file log rotation.                                             | `00:00`               |
-| `LOG_RETENTION`      | Retention period passed to Loguru for rotated log files.                                              | `7 days`              |
+| Environment Variable | Description                                                                                         | Default               |
+| -------------------- | --------------------------------------------------------------------------------------------------- | --------------------- |
+| `LOG_LEVEL`          | Minimum severity for both destinations. Accepts `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. | `INFO`                |
+| `LOG_FORMAT`         | Output format for stdout and the default for files. Accepts `plaintext`, `json`, or `logfmt`.       | `plaintext`           |
+| `LOG_FILE_FORMAT`    | Optional format override for all enabled log files. Accepts the same values as `LOG_FORMAT`.        | Inherits `LOG_FORMAT` |
+| `LOG_DIR`            | Directory containing per-instance log files.                                                        | `/logs`               |
+| `LOG_BACKUP_COUNT`   | Positive integer specifying how many rotated files to keep per instance.                            | `7`                   |
 
-_For more details on `LOG_RETENTION` or `LOG_ROTATION` values, see the [official documentation](https://loguru.readthedocs.io/en/stable/overview.html#easier-file-logging-with-rotation-retention-compression)_
+## Migrating from Loguru
+
+This release changes the log layout and file retention policy. Existing `log_to_file` settings, log directories, and active filenames still work.
+
+1. Remove `LOG_ROTATION` and `LOG_RETENTION`. Renamarr ignores both and logs a startup warning if either is present. Rotation now follows midnight UTC. For the former `7 days` setting, start with `LOG_BACKUP_COUNT=7`. Seven backups may span more than seven days when scans run infrequently.
+2. Remove `LOGURU_*` settings. Replace `TRACE` with `DEBUG` and `SUCCESS` with `INFO` if you used those levels. An unsupported level or invalid backup count stops startup.
+3. Update parsers and alerts for structlog's plaintext layout and lowercase severity names. For structured logs, read `event` in place of `message`, `func_name` and `lineno` for the call site, and `exception` for the formatted traceback. Use the numeric summary fields instead of parsing a sentence. Field order and padding can vary.
+4. Review old Loguru archives separately. The new rotation policy may leave files with the previous naming convention in place.
