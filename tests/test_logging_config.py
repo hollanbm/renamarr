@@ -123,7 +123,7 @@ def test_structured_exceptions_and_debug_context(
 
 @pytest.mark.parametrize("output_format", ["json", "logfmt"])
 @pytest.mark.parametrize("failed", [False, True])
-def test_structured_totals_only_on_final_record(
+def test_rename_totals_only_on_final_record(
     output_format: str,
     failed: bool,
     restore_default_logger: None,
@@ -295,3 +295,37 @@ def test_context_is_scoped_and_file_filters_ignore_plain_records(
     assert len(output.getvalue().splitlines()) == 6
     assert "instance" not in json.loads(output.getvalue().splitlines()[-1])
     assert len((tmp_path / "sonarr" / "first.log").read_text().splitlines()) == 2
+
+
+def test_renderers_preserve_event_for_additional_handlers(
+    tmp_path: Path,
+    restore_default_logger: None,
+    mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    output = StringIO()
+    mocker.patch("renamarr.logging_config.stdout", output)
+    mocker.patch.dict(
+        os.environ,
+        {"LOG_DIR": str(tmp_path), "LOG_LEVEL": "DEBUG", "LOG_FILE_FORMAT": "json"},
+        clear=True,
+    )
+    config = LoggingConfigurator()
+    config.configure_stdout()
+    assert config.configure_instance_file("sonarr", "shows")
+    app_logger = logging.getLogger("renamarr")
+    app_logger.addHandler(caplog.handler)
+    try:
+        with bound_contextvars(service="sonarr", instance="shows"):
+            logger.debug("Renaming files", file_count=2)
+    finally:
+        app_logger.removeHandler(caplog.handler)
+
+    [record] = caplog.records
+    fields = json.loads((tmp_path / "sonarr" / "shows.log").read_text())
+    assert record.msg == fields
+    assert fields["file_count"] == 2
+    assert fields["event"] == "Renaming files"
+    plaintext = ANSI_COLOR.sub("", output.getvalue())
+    assert "module=test_logging_config" in plaintext
+    assert "file_count=2" in plaintext
