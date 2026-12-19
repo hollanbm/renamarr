@@ -16,7 +16,7 @@ Check that the configuration is mounted at `/config/config.yml`, that each insta
 
 ## Log rotation settings are ignored
 
-Remove `LOG_ROTATION` and `LOG_RETENTION` from the environment. Set `LOG_BACKUP_COUNT` to a positive integer and recreate the container. See the [logging migration guide](../configuration/logging.md#migrating-from-loguru) for changes to rotation timing, retention, and log fields.
+Remove `LOG_ROTATION` and `LOG_RETENTION` from the environment and recreate the container to clear the warning. Renamarr keeps seven backups per instance by default. Set `LOG_BACKUP_COUNT` only if you want a different number. See [file rotation](../configuration/logging.md#rotation) for details.
 
 ## No log files appear
 

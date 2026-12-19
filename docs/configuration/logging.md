@@ -2,7 +2,7 @@
 
 Renamarr writes logs to stdout and can also keep a separate file for each instance. Each scan ends with an `INFO` summary on success or an `ERROR` summary on failure. Set `LOG_LEVEL=DEBUG` to see analysis results and source locations.
 
-Upgrading an existing installation? Review the [logging migration guide](#migrating-from-loguru) before updating log parsers and rotation settings.
+Most users can upgrade without changing any settings. If you customized logging or use log parsers, see [Migrating from Loguru](#migrating-from-loguru).
 
 ## Output formats
 
@@ -88,9 +88,8 @@ Each instance rotates its active log on the first write after midnight in the co
 
 ## Migrating from Loguru
 
-This release changes the log layout and file retention policy. Existing `log_to_file` settings, log directories, and active filenames still work.
+**Most users don’t need to do anything.** Renamarr now uses structlog. Plaintext is still the default, and your existing `log_to_file` settings, log directories, and active filenames stay the same.
 
-1. Remove `LOG_ROTATION` and `LOG_RETENTION`. Renamarr ignores both and logs a startup warning if either is present. Rotation follows midnight in `TZ` (UTC by default). For the former `7 days` setting, start with `LOG_BACKUP_COUNT=7`. Seven backups may span more than seven days when scans run infrequently.
-2. Remove `LOGURU_*` settings. Replace `TRACE` with `DEBUG` and `SUCCESS` with `INFO` if you used those levels. An unsupported level or invalid backup count stops startup.
-3. Update parsers and alerts for structlog's plaintext layout and lowercase severity names. For structured logs, read `message` for the log text, `func_name` and `lineno` for the call site, and `exception` for the formatted traceback. Use the numeric summary fields instead of parsing a sentence. Field order and padding can vary.
-4. Review old Loguru archives separately. The new rotation policy may leave files with the previous naming convention in place.
+- **If you set `LOG_LEVEL` to `TRACE` or `SUCCESS`**, switch to `DEBUG` or `INFO`, respectively, before upgrading. Renamarr won’t start with an unsupported level. You can remove any `LOGURU_*` variables.
+- **If you set `LOG_ROTATION` or `LOG_RETENTION`**, remove them to clear the startup warning. Renamarr ignores both settings. Files now [rotate at midnight](#rotation) and Renamarr keeps seven backups per instance by default. Set `LOG_BACKUP_COUNT` only if you want a different number. Older Loguru archives may need manual cleanup.
+- **If you parse logs or use log-based alerts**, check for assumptions about the old plaintext layout or uppercase level names. The [structured fields](#structured-fields) let you read scan totals directly.
