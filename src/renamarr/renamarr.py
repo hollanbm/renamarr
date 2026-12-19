@@ -3,9 +3,9 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from enum import StrEnum
 from pathlib import PurePosixPath
-from typing import NoReturn
+from typing import Literal, NoReturn
 
-from opentelemetry.trace import NoOpTracer, Tracer
+from opentelemetry.trace import NoOpTracer, Span, Tracer
 from structlog.contextvars import bound_contextvars
 from structlog.stdlib import get_logger
 
@@ -17,6 +17,7 @@ from renamarr.protocols import ArrAdapter
 from renamarr.telemetry.tracing import (
     item_span,
     mark_exception,
+    operation_span,
     phase_span,
     record_work,
     set_outcome,
@@ -56,6 +57,9 @@ class Renamarr:
         self._tracer = tracer
         self._item_tracer = (
             _NOOP_TRACER if "renamarr_items" in disabled_instrumentations else tracer
+        )
+        self._polling_tracer = (
+            _NOOP_TRACER if "renamarr_polling" in disabled_instrumentations else tracer
         )
 
     def scan(self) -> ScanResult:
@@ -115,7 +119,7 @@ class Renamarr:
 
             logger.info("Starting media analysis")
             command_id = self.adapter.start_media_analysis()
-            self._wait_for_command(command_id, "media analysis")
+            self._wait_for_command(command_id, "analysis", "media analysis")
         except ArrOperationError as error:
             return _WorkOutcome.FAILED, error
 
@@ -195,7 +199,9 @@ class Renamarr:
             )
             try:
                 command_id = self.adapter.start_file_rename(batch)
-                self._wait_for_command(command_id, f"file rename: {batch.description}")
+                self._wait_for_command(
+                    command_id, "file_rename", f"file rename: {batch.description}"
+                )
             except ArrOperationError as error:
                 for item_id in batch.item_ids:
                     outcomes[item_id] = _WorkOutcome.FAILED
@@ -290,11 +296,15 @@ class Renamarr:
                 move_command_id = self.adapter.move_folder(batch)
                 if move_command_id is not None:
                     self._wait_for_command(
-                        move_command_id, f"folder move: {', '.join(batch.titles)}"
+                        move_command_id,
+                        "folder_move",
+                        f"folder move: {', '.join(batch.titles)}",
                     )
                 command_id = self.adapter.start_folder_rescan(batch)
                 self._wait_for_command(
-                    command_id, f"folder rescan: {', '.join(batch.titles)}"
+                    command_id,
+                    "folder_rescan",
+                    f"folder rescan: {', '.join(batch.titles)}",
                 )
             except ArrOperationError as error:
                 for item_id in batch.item_ids:
@@ -310,36 +320,57 @@ class Renamarr:
 
         return self._summarize(outcomes.values())
 
-    def _wait_for_command(self, command_id: int, description: str) -> None:
-        started_at = time.monotonic()
-        status = self.adapter.get_command_status(command_id)
+    def _wait_for_command(
+        self,
+        command_id: int,
+        command: Literal["analysis", "file_rename", "folder_move", "folder_rescan"],
+        description: str,
+    ) -> None:
+        with operation_span(
+            self._polling_tracer, "renamarr.command.wait", {"renamarr.command": command}
+        ) as span:
+            started_at = time.monotonic()
+            attempts = 0
+            while True:
+                attempts += 1
+                span.set_attribute("renamarr.poll_attempts", attempts)
+                try:
+                    status = self.adapter.get_command_status(command_id)
+                except Exception:
+                    span.set_attribute("renamarr.failure_reason", "lookup_failed")
+                    raise
+                if status.completed:
+                    break
 
-        while not status.completed:
-            elapsed_seconds = time.monotonic() - started_at
-            if self._deadline_exceeded(elapsed_seconds, inclusive=True):
-                self._raise_timeout(command_id, description)
-            time.sleep(
-                min(
-                    self.command_polling.check_interval_seconds,
-                    self.command_polling.timeout_seconds - elapsed_seconds,
+                elapsed_seconds = time.monotonic() - started_at
+                if self._deadline_exceeded(elapsed_seconds, inclusive=True):
+                    self._raise_timeout(command_id, description, span)
+                time.sleep(
+                    min(
+                        self.command_polling.check_interval_seconds,
+                        self.command_polling.timeout_seconds - elapsed_seconds,
+                    )
                 )
-            )
-            if self._deadline_exceeded(time.monotonic() - started_at, inclusive=False):
-                self._raise_timeout(command_id, description)
-            status = self.adapter.get_command_status(command_id)
+                if self._deadline_exceeded(
+                    time.monotonic() - started_at, inclusive=False
+                ):
+                    self._raise_timeout(command_id, description, span)
 
-        if not status.successful:
-            normalized_description = description[:1].upper() + description[1:]
-            raise ArrOperationError(
-                f"{normalized_description} command {command_id} completed unsuccessfully"
-            )
+            if not status.successful:
+                span.set_attribute("renamarr.failure_reason", "unsuccessful")
+                normalized_description = description[:1].upper() + description[1:]
+                raise ArrOperationError(
+                    f"{normalized_description} command {command_id} completed unsuccessfully"
+                )
+            set_outcome(span, "success")
 
     def _deadline_exceeded(self, elapsed_seconds: float, *, inclusive: bool) -> bool:
         if inclusive:
             return elapsed_seconds >= self.command_polling.timeout_seconds
         return elapsed_seconds > self.command_polling.timeout_seconds
 
-    def _raise_timeout(self, command_id: int, description: str) -> NoReturn:
+    def _raise_timeout(self, command_id: int, description: str, span: Span) -> NoReturn:
+        span.set_attribute("renamarr.failure_reason", "timeout")
         raise ArrOperationError(
             f"Timed out waiting for {description} command {command_id} "
             f"after {self.command_polling.timeout_seconds} seconds"
