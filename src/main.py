@@ -182,7 +182,9 @@ class Main:
                     self.__schedule_renamarr(service, instance_config)
                     continue
 
-                with logger.contextualize(instance=instance_config.name):
+                with logger.contextualize(
+                    service=service.value, instance=instance_config.name
+                ):
                     logger.warning(
                         "Possible config error? -- No jobs configured for current instance"
                     )

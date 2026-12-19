@@ -372,10 +372,11 @@ class Renamarr:
             f"folder renames: [ success={folder_renames.success}, "
             f"failed={folder_renames.failed}, skipped={folder_renames.skipped} ]"
         )
-        if result.successful:
-            logger.info(f"Finished Renamarr successfully | {summary}")
-        else:
-            logger.error(
-                f"Finished Renamarr with {len(result.failures)} failures | {summary}"
-            )
+        with logger.contextualize(scan_result=result):
+            if result.successful:
+                logger.info(f"Finished Renamarr successfully | {summary}")
+            else:
+                logger.error(
+                    f"Finished Renamarr with {len(result.failures)} failures | {summary}"
+                )
         return result

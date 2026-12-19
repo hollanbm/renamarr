@@ -88,6 +88,7 @@ class TestMain:
 
     def test_all_disabled(self, config, mocker) -> None:
         mocker.patch("pyconfigparser.configparser.get_config").return_value = config
+        contextualize = mocker.spy(logger, "contextualize")
 
         renamarr = mocker.patch("main.Renamarr")
         create_arr_adapter = mocker.patch("main.create_arr_adapter")
@@ -98,6 +99,10 @@ class TestMain:
         renamarr.assert_not_called()
         create_arr_adapter.assert_not_called()
         job.assert_not_called()
+        for service in ("sonarr", "radarr"):
+            contextualize.assert_any_call(
+                service=service, instance=_service_config(config, service).name
+            )
 
     def test_start_uses_config_dir_env_var(self, config_dir, mocker) -> None:
         config = configparser.get_config(
