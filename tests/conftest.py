@@ -1,11 +1,21 @@
 import logging
+import os
 from collections.abc import Iterator
 
 import pytest
 import structlog
+from pytest_mock import MockerFixture
 from structlog.contextvars import merge_contextvars
 from structlog.testing import capture_logs
 from structlog.typing import EventDict
+
+
+@pytest.fixture(autouse=True)
+def isolate_telemetry(mocker: MockerFixture) -> None:
+    env = {
+        key: value for key, value in os.environ.items() if not key.startswith("OTEL_")
+    }
+    mocker.patch.dict(os.environ, env, clear=True)
 
 
 @pytest.fixture
