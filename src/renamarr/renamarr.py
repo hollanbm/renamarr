@@ -352,7 +352,7 @@ class Renamarr:
         item_ids: tuple[int, ...],
         error: ArrOperationError,
     ) -> None:
-        logger.error(str(error), phase=phase.value)
+        logger.error("Arr operation failed", phase=phase.value, error=str(error))
         failures.append(ScanFailure(phase, item_ids, str(error)))
 
     @staticmethod

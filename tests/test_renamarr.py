@@ -197,9 +197,10 @@ def test_scan_ends_after_library_discovery_failure(
     adapter.list_root_folders.assert_not_called()
     errors = [event for event in events if event["log_level"] == "error"]
     assert [error["event"] for error in errors] == [
-        message,
+        "Arr operation failed",
         "Finished Renamarr with failures",
     ]
+    assert errors[0]["error"] == message
     assert errors[-1]["failure_count"] == 1
 
 
@@ -271,9 +272,10 @@ def test_analysis_failure_is_recorded_and_file_renames_continue(
     assert events[-2]["analysis_failed"] == result.analysis.failed
     errors = [event for event in events if event["log_level"] == "error"]
     assert [error["event"] for error in errors] == [
-        "analysis failed",
+        "Arr operation failed",
         "Finished Renamarr with failures",
     ]
+    assert errors[0]["error"] == "analysis failed"
     assert errors[-1]["failure_count"] == 1
 
 
@@ -503,9 +505,10 @@ def test_file_preview_failures_and_noops_do_not_block_other_items(
     adapter.start_file_rename.assert_called_once()
     errors = [event for event in events if event["log_level"] == "error"]
     assert [error["event"] for error in errors] == [
-        "preview failed",
+        "Arr operation failed",
         "Finished Renamarr with failures",
     ]
+    assert errors[0]["error"] == "preview failed"
     assert errors[-1]["failure_count"] == 1
 
 
