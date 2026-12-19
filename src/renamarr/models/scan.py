@@ -19,6 +19,14 @@ class WorkSummary:
     failed: int = 0
     skipped: int = 0
 
+    def counters(self, phase: ScanPhase) -> dict[str, int]:
+        """Return the phase counters used by logs and traces."""
+        return {
+            f"{phase.value}_success": self.success,
+            f"{phase.value}_failed": self.failed,
+            f"{phase.value}_skipped": self.skipped,
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class ScanFailure:
@@ -38,6 +46,16 @@ class ScanResult:
     file_renames: WorkSummary
     folder_renames: WorkSummary
     failures: tuple[ScanFailure, ...]
+
+    def counters(self) -> dict[str, int]:
+        """Return operational totals without individual failure details."""
+        return {
+            "items_found": self.items_found,
+            "failure_count": len(self.failures),
+            **self.analysis.counters(ScanPhase.ANALYSIS),
+            **self.file_renames.counters(ScanPhase.FILE_RENAMES),
+            **self.folder_renames.counters(ScanPhase.FOLDER_RENAMES),
+        }
 
     @property
     def successful(self) -> bool:

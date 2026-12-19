@@ -8,6 +8,8 @@ from typing import NoReturn, Protocol
 
 import schedule
 from dotenv import load_dotenv
+from opentelemetry.context import Context
+from opentelemetry.trace import NoOpTracer, Tracer
 from pyconfigparser import ConfigError, ConfigFileNotFoundError, configparser
 from schema import SchemaError
 from structlog.contextvars import bound_contextvars
@@ -20,6 +22,7 @@ from renamarr.healthcheck.health_reporter import HealthReporter
 from renamarr.logging_config import LoggingConfigurator
 from renamarr.models.command import CommandPollingSettings
 from renamarr.renamarr import Renamarr
+from renamarr.telemetry.tracing import mark_exception, record_scan
 
 logger = get_logger("renamarr.main")
 
@@ -83,11 +86,22 @@ class Main:
         self._health_reporter = HealthReporter()
         self._logging_configurator = LoggingConfigurator()
         self._logging_configurator.configure_stdout()
+        self._tracer: Tracer = NoOpTracer()
 
     def __renamarr_job(self, service: ArrService, config: _ArrInstanceConfig) -> None:
         with (
             self._health_reporter.running_job(),
             bound_contextvars(service=service.value, instance=config.name),
+            self._tracer.start_as_current_span(
+                "renamarr.scan",
+                context=Context(),
+                attributes={
+                    "renamarr.service": service.value,
+                    "renamarr.instance": config.name,
+                },
+                record_exception=False,
+                set_status_on_exception=False,
+            ) as span,
         ):
             uses_deprecated_hourly_job = hasattr(config.renamarr, "hourly_job")
             if uses_deprecated_hourly_job:
@@ -99,16 +113,19 @@ class Main:
                     api_key=config.api_key,
                 )
                 try:
-                    Renamarr(
+                    result = Renamarr(
                         name=config.name,
                         adapter=adapter,
                         analyze_files=config.renamarr.analyze_files,
                         rename_folders=config.renamarr.rename_folders,
                         command_polling=config.renamarr.command_polling,
+                        tracer=self._tracer,
                     ).scan()
+                    record_scan(span, result)
                 finally:
                     adapter.close()
-            except Exception:
+            except Exception as error:
+                mark_exception(span, error)
                 logger.exception("Unexpected failure while running Renamarr")
             finally:
                 if uses_deprecated_hourly_job:
