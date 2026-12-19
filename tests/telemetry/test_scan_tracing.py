@@ -128,10 +128,9 @@ def test_item_operations_and_batch_parentage(
     adapter.get_command_status.return_value = CommandStatus(True, True)
     adapter.list_root_folders.return_value = ["/root"]
     adapter.get_expected_folder_name.return_value = "new"
-    parents = []
-    adapter.start_file_rename.side_effect = lambda _: (
-        parents.append(get_current_span().get_span_context()) or 1
-    )
+    adapter.start_file_rename.return_value = 1
+    adapter.move_folder.return_value = 2
+    adapter.start_folder_rescan.return_value = 3
     result = Renamarr(
         "test",
         adapter,
@@ -145,7 +144,20 @@ def test_item_operations_and_batch_parentage(
     assert result.successful
     spans = sink.get_finished_spans()
     phases = {s.name: s.context for s in spans}
-    assert parents == [phases["renamarr.file_renames"]]
+    waits = [s for s in spans if s.name == "renamarr.command.wait"]
+    assert [s.parent for s in waits] == [
+        phases["renamarr.file_renames"],
+        phases["renamarr.folder_renames"],
+        phases["renamarr.folder_renames"],
+    ]
+    assert [s.attributes for s in waits] == [
+        {
+            "renamarr.command": command,
+            "renamarr.poll_attempts": 1,
+            "renamarr.outcome": "success",
+        }
+        for command in ("file_rename", "folder_move", "folder_rescan")
+    ]
     items = [s for s in spans if s.name == "renamarr.item"]
     if disabled:
         assert not items
@@ -159,3 +171,59 @@ def test_item_operations_and_batch_parentage(
         phases["renamarr.file_renames"],
         phases["renamarr.folder_renames"],
     ]
+
+
+@pytest.mark.parametrize(
+    "scenario", ["success", "timeout", "unsuccessful", "lookup_failed", "disabled"]
+)
+def test_analysis_wait_includes_all_status_attempts(
+    scenario: str, mocker: MockerFixture
+) -> None:
+    provider = TracerProvider(shutdown_on_exit=False)
+    sink = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(sink))
+    clock = mocker.patch("renamarr.renamarr.time")
+    clock.monotonic.side_effect = [0, 120 if scenario == "timeout" else 0, 3]
+    adapter = mocker.Mock(spec=ArrAdapter)
+    adapter.list_media_items.return_value = [MediaItem(1, "private", "/private")]
+    adapter.get_file_rename_candidate.return_value = None
+    adapter.get_command_status.side_effect = [
+        CommandStatus(False, False),
+        ArrOperationError("private")
+        if scenario == "lookup_failed"
+        else CommandStatus(True, scenario != "unsuccessful"),
+    ]
+    Renamarr(
+        "test",
+        adapter,
+        analyze_files=True,
+        tracer=provider.get_tracer("renamarr"),
+        disabled_instrumentations=frozenset({"renamarr_polling"})
+        if scenario == "disabled"
+        else frozenset(),
+    ).scan()
+    provider.shutdown()
+    spans = sink.get_finished_spans()
+    waits = [s for s in spans if s.name == "renamarr.command.wait"]
+    assert adapter.get_command_status.call_count == (1 if scenario == "timeout" else 2)
+    if scenario == "disabled":
+        assert not waits
+        assert any(s.name == "renamarr.item" for s in spans)
+        return
+    [wait] = waits
+    [analysis] = [s for s in spans if s.name == "renamarr.analysis"]
+    assert wait.parent == analysis.context
+    assert not wait.events and not wait.status.description
+    assert wait.attributes and wait.attributes["renamarr.command"] == "analysis"
+    assert (
+        wait.attributes["renamarr.poll_attempts"]
+        == adapter.get_command_status.call_count
+    )
+    if scenario == "success":
+        assert wait.attributes["renamarr.outcome"] == "success"
+        assert "renamarr.failure_reason" not in wait.attributes
+    else:
+        assert wait.status.status_code == StatusCode.ERROR
+        assert wait.attributes["renamarr.outcome"] == "failed"
+        assert wait.attributes["renamarr.failure_reason"] == scenario
+        assert "private" not in str(wait.attributes)
