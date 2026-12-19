@@ -28,13 +28,12 @@ Renamarr loads `.env.local` at startup when present.
 
 The following variables are set in the included `.env.local`.
 
-| Variable        | Value    | Purpose                                                       |
-| --------------- | -------- | ------------------------------------------------------------- |
-| `CONFIG_DIR`    | `./`     | Look for `config/config.yml` relative to the repository root. |
-| `LOG_LEVEL`     | `DEBUG`  | Enables verbose local logging.                                |
-| `LOG_DIR`       | `./logs` | Writes local log files to the repo-local `logs/` directory.   |
-| `LOG_ROTATION`  | `00:00`  | Rotates log files daily at midnight.                          |
-| `LOG_RETENTION` | `7 days` | Retains rotated log files for seven days.                     |
+| Variable           | Value    | Purpose                                                                                     |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------- |
+| `CONFIG_DIR`       | `./`     | Look for `config/config.yml` relative to the repository root.                               |
+| `LOG_LEVEL`        | `DEBUG`  | Enables verbose local logging.                                                              |
+| `LOG_DIR`          | `./logs` | Writes local log files to the repo-local `logs/` directory.                                 |
+| `LOG_BACKUP_COUNT` | `7`      | Keeps seven rotated files per instance. Rotation follows midnight in `TZ` (UTC by default). |
 
 ## direnv
 

@@ -8,9 +8,10 @@ from typing import NoReturn, Protocol
 
 import schedule
 from dotenv import load_dotenv
-from loguru import logger
 from pyconfigparser import ConfigError, ConfigFileNotFoundError, configparser
 from schema import SchemaError
+from structlog.contextvars import bound_contextvars
+from structlog.stdlib import get_logger
 
 from config_schema import CONFIG_SCHEMA
 from interval import Interval
@@ -19,6 +20,8 @@ from renamarr.healthcheck.health_reporter import HealthReporter
 from renamarr.logging_config import LoggingConfigurator
 from renamarr.models.command import CommandPollingSettings
 from renamarr.renamarr import Renamarr
+
+logger = get_logger("renamarr.main")
 
 _DEPRECATED_HOURLY_JOB_WARNING: str = (
     "renamarr.hourly_job is deprecated; use renamarr.schedule.enabled instead. "
@@ -84,7 +87,7 @@ class Main:
     def __renamarr_job(self, service: ArrService, config: _ArrInstanceConfig) -> None:
         with (
             self._health_reporter.running_job(),
-            logger.contextualize(service=service.value, instance=config.name),
+            bound_contextvars(service=service.value, instance=config.name),
         ):
             uses_deprecated_hourly_job = hasattr(config.renamarr, "hourly_job")
             if uses_deprecated_hourly_job:
@@ -105,11 +108,8 @@ class Main:
                     ).scan()
                 finally:
                     adapter.close()
-            except Exception:  # noqa: BLE001 - A failed job must not stop the scheduler.
-                logger.exception(
-                    "Unexpected failure while running Renamarr for "
-                    f"{service.value} instance {config.name!r}."
-                )
+            except Exception:
+                logger.exception("Unexpected failure while running Renamarr")
             finally:
                 if uses_deprecated_hourly_job:
                     logger.warning(_DEPRECATED_HOURLY_JOB_WARNING)
@@ -138,20 +138,21 @@ class Main:
                 config = configparser.get_config(CONFIG_SCHEMA)
         except OSError as exc:
             logger.error(
-                f"Unable to access config directory {config_dir!r}; please check volume mount paths or set $CONFIG_DIR."
+                "Unable to access config directory. Check volume mounts or set CONFIG_DIR.",
+                config_dir=config_dir,
+                error=str(exc),
             )
-            logger.error(exc)
             exit(1)
         except ConfigFileNotFoundError as exc:
             logger.error(
-                "Unable to locate config file, please check volume mount paths or set $CONFIG_DIR. The default config directory is /config/."
+                "Unable to locate config file. Check volume mounts or set CONFIG_DIR. The default config directory is /config/.",
+                error=str(exc),
             )
-            logger.error(exc)
             exit(1)
         except ConfigError as exc:
             logger.error(
-                "Unable to parse config file. {} See https://github.com/hollanbm/renamarr/blob/main/example/config.yml.example",
-                _config_error_detail(exc),
+                "Unable to parse config file. See https://github.com/hollanbm/renamarr/blob/main/example/config.yml.example",
+                detail=_config_error_detail(exc),
             )
             exit(1)
 
@@ -166,8 +167,10 @@ class Main:
                     instance.api_key = _resolve_api_key(instance, config_directory)
                 except OSError, ValueError:
                     logger.error(
-                        f"Invalid API key for {service.value}[{index}]. Check api_key "
-                        "or supply a readable UTF-8 api_key_file with one non-empty key."
+                        "Invalid API key. Check api_key or supply a readable UTF-8 "
+                        "api_key_file with one non-empty key.",
+                        service=service.value,
+                        config_entry=f"{service.value}[{index}]",
                     )
                     exit(1)
 
@@ -182,7 +185,9 @@ class Main:
                     self.__schedule_renamarr(service, instance_config)
                     continue
 
-                with logger.contextualize(instance=instance_config.name):
+                with bound_contextvars(
+                    service=service.value, instance=instance_config.name
+                ):
                     logger.warning(
                         "Possible config error? -- No jobs configured for current instance"
                     )

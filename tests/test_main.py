@@ -1,15 +1,13 @@
 import os
 from collections.abc import Iterator
-from contextlib import nullcontext
 from pathlib import Path
 from typing import Protocol
-from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 from pyconfigparser import Config, ConfigFileNotFoundError, configparser
 from pytest_mock import MockerFixture
 from schedule import Job, clear, get_jobs
+from structlog.typing import EventDict
 
 from config_schema import CONFIG_SCHEMA
 from interval import Interval
@@ -86,7 +84,7 @@ class TestMain:
             file_name="disabled.yml",
         )
 
-    def test_all_disabled(self, config, mocker) -> None:
+    def test_all_disabled(self, config, mocker, events: list[EventDict]) -> None:
         mocker.patch("pyconfigparser.configparser.get_config").return_value = config
 
         renamarr = mocker.patch("main.Renamarr")
@@ -98,6 +96,12 @@ class TestMain:
         renamarr.assert_not_called()
         create_arr_adapter.assert_not_called()
         job.assert_not_called()
+        for service in ("sonarr", "radarr"):
+            assert any(
+                event["service"] == service
+                and event["instance"] == _service_config(config, service).name
+                for event in events
+            )
 
     def test_start_uses_config_dir_env_var(self, config_dir, mocker) -> None:
         config = configparser.get_config(
@@ -242,7 +246,7 @@ radarr:
         self,
         tmp_path: Path,
         mocker: MockerFixture,
-        mock_loguru_error: MagicMock,
+        events: list[EventDict],
         source: str,
         content: bytes | None,
         expected: str,
@@ -277,7 +281,7 @@ radarr:
         assert excinfo.value.code == 1
         create_adapter.assert_not_called()
         assert not get_jobs()
-        errors = str(mock_loguru_error.call_args_list)
+        errors = str(events)
         assert expected in errors
         assert "synthetic-hidden" not in errors
 
@@ -340,7 +344,8 @@ radarr:
         output = (tmp_path / service.value / f"{instance.name}.log").read_text(
             encoding="utf-8"
         )
-        assert f" | {instance.name} | Starting Renamarr" in output
+        assert instance.name in output
+        assert "Starting Renamarr" in output
         assert "Finished Renamarr successfully" in output
 
     def test_log_to_file_does_not_configure_sink_when_renamarr_disabled(
@@ -391,7 +396,7 @@ radarr:
         self,
         config: Config,
         failure_source: str,
-        mock_loguru_warning: MagicMock,
+        events: list[EventDict],
         mocker: MockerFixture,
     ) -> None:
         service_config = _service_config(config, "sonarr")
@@ -410,28 +415,21 @@ radarr:
             renamarr.return_value.scan.side_effect = error
         else:
             adapter.close.side_effect = error
-        log_exception = mocker.patch.object(logger, "exception")
-        contextualize = mocker.patch.object(
-            logger, "contextualize", return_value=nullcontext()
-        )
         every = mocker.patch("main.schedule.every")
 
         Main().start()
 
-        contextualize.assert_any_call(
-            service=ArrService.SONARR.value,
-            instance=service_config.name,
-        )
-        log_exception.assert_called_once_with(
-            "Unexpected failure while running Renamarr for sonarr instance "
-            f"{service_config.name!r}."
-        )
+        [failure] = [event for event in events if event["log_level"] == "error"]
+        assert failure["service"] == ArrService.SONARR.value
+        assert failure["instance"] == service_config.name
+        assert failure["event"] == "Unexpected failure while running Renamarr"
+        assert failure["exc_info"]
         expected_close_count = 0 if failure_source == "adapter_creation" else 1
         assert adapter.close.call_count == expected_close_count
         deprecation_warnings = [
-            call
-            for call in mock_loguru_warning.call_args_list
-            if "renamarr.hourly_job is deprecated" in call.args[0]
+            event
+            for event in events
+            if "renamarr.hourly_job is deprecated" in event["event"]
         ]
         assert len(deprecation_warnings) == 2
         every.assert_called_once_with(
@@ -582,7 +580,7 @@ radarr:
 
     @pytest.mark.parametrize("service", ["sonarr", "radarr"])
     def test_deprecated_hourly_job_warns_before_and_after_renamarr_job(
-        self, config, service: str, mock_loguru_warning, mocker
+        self, config, service: str, events: list[EventDict], mocker
     ) -> None:
         service_config = getattr(config, service)[0]
         service_config.renamarr.enabled = True
@@ -596,47 +594,32 @@ radarr:
             "instead. Remove renamarr.hourly_job after migrating the schedule "
             "configuration."
         )
-        events: list[str] = []
-
-        def record_warning(message: object) -> None:
-            if message == warning_message:
-                events.append("warning")
-
-        mock_loguru_warning.side_effect = record_warning
-        renamarr.return_value.scan.side_effect = lambda: events.append("scan")
+        renamarr.return_value.scan.side_effect = lambda: events.append(
+            {"event": "scan"}
+        )
 
         Main().start()
 
         renamarr.return_value.scan.assert_called_once_with()
-        assert events == ["warning", "scan", "warning"]
-        deprecation_warnings = [
-            call
-            for call in mock_loguru_warning.call_args_list
-            if "renamarr.hourly_job is deprecated" in call.args[0]
-        ]
-        assert deprecation_warnings == [
-            mocker.call(warning_message),
-            mocker.call(warning_message),
-        ]
+        assert [
+            event["event"]
+            for event in events
+            if event["event"] in (warning_message, "scan")
+        ] == [warning_message, "scan", warning_message]
 
-    def test_config_file_not_found_error(
-        self, mock_loguru_error, capsys, mocker
-    ) -> None:
+    def test_config_file_not_found_error(self, events: list[EventDict], mocker) -> None:
         exception = ConfigFileNotFoundError("BOOM!")
         mocker.patch("pyconfigparser.configparser.get_config").side_effect = exception
 
         with pytest.raises(SystemExit) as excinfo:
             Main().start()
 
-        mock_loguru_error.assert_called_with(exception)
         assert excinfo.value.code == 1
-
-        mock_loguru_error.assert_any_call(
-            "Unable to locate config file, please check volume mount paths or set $CONFIG_DIR. The default config directory is /config/."
-        )
+        assert events[0]["event"].startswith("Unable to locate config file")
+        assert events[0]["error"] == str(exception)
 
     def test_config_dir_not_found_error(
-        self, tmp_path, mock_loguru_error, mocker
+        self, tmp_path, events: list[EventDict], mocker
     ) -> None:
         missing_config_dir = tmp_path / "missing-config-dir"
         os.environ["CONFIG_DIR"] = str(missing_config_dir)
@@ -649,10 +632,9 @@ radarr:
             del os.environ["CONFIG_DIR"]
 
         get_config.assert_not_called()
-        mock_loguru_error.assert_any_call(
-            f"Unable to access config directory {str(missing_config_dir)!r}; please check volume mount paths or set $CONFIG_DIR."
-        )
-        assert isinstance(mock_loguru_error.call_args_list[-1].args[0], OSError)
+        assert events[0]["event"].startswith("Unable to access config directory")
+        assert events[0]["config_dir"] == str(missing_config_dir)
+        assert str(missing_config_dir) in events[0]["error"]
         assert excinfo.value.code == 1
 
     def test_radarr_renamarr_scan(self, config, mocker) -> None:

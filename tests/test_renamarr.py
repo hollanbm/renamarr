@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, call
 
 import pytest
 from pytest_mock import MockerFixture
+from structlog.typing import EventDict
 
 from renamarr.exceptions import ArrOperationError
 from renamarr.models.command import CommandPollingSettings, CommandStatus
@@ -68,8 +69,7 @@ def without_file_renames(adapter: MagicMock) -> None:
 
 
 def test_scan_runs_shared_workflow_in_title_order(
-    mock_loguru_debug: MagicMock,
-    mock_loguru_info: MagicMock,
+    events: list[EventDict],
     mocker: MockerFixture,
 ) -> None:
     item_b = MediaItem(1, "B", "/root/nested/old-b")
@@ -118,18 +118,21 @@ def test_scan_runs_shared_workflow_in_title_order(
         call.start_folder_rescan(folder_batch_b),
         call.get_command_status(31),
     ]
-    assert mock_loguru_debug.call_args_list[-1] == call(
-        "Items found: 2 | analysis: [ success=2, failed=0, skipped=0 ]"
-    )
-    assert mock_loguru_info.call_args_list[-1] == call(
-        "Finished Renamarr successfully | "
-        "file renames: [ success=2, failed=0, skipped=0 ] | "
-        "folder renames: [ success=2, failed=0, skipped=0 ]"
-    )
+    [batch] = [event for event in events if event["event"] == "Renaming files"]
+    assert batch["batch"] == "A, B"
+    assert batch["file_count"] == 2
+    assert [
+        event["titles"] for event in events if event["event"] == "Renaming folders"
+    ] == [("A",), ("B",)]
+    assert events[-2]["event"] == "Media analysis results"
+    assert events[-2]["analysis_failed"] == result.analysis.failed
+    assert events[-1]["event"] == "Finished Renamarr successfully"
+    assert events[-1]["file_renames_success"] == result.file_renames.success
+    assert events[-1]["folder_renames_skipped"] == result.folder_renames.skipped
 
 
 def test_scan_skips_disabled_analysis_and_folder_renames(
-    mock_loguru_info: MagicMock, mocker: MockerFixture
+    events: list[EventDict], mocker: MockerFixture
 ) -> None:
     item = MediaItem(1, "Item", "/root/Item")
     adapter = configured_adapter(mocker, [item])
@@ -143,11 +146,9 @@ def test_scan_skips_disabled_analysis_and_folder_renames(
     assert result.successful
     adapter.is_media_analysis_enabled.assert_not_called()
     adapter.list_root_folders.assert_not_called()
-    assert mock_loguru_info.call_args_list[-1] == call(
-        "Finished Renamarr successfully | "
-        "file renames: [ success=0, failed=0, skipped=1 ] | "
-        "folder renames: [ success=0, failed=0, skipped=1 ]"
-    )
+    assert events[-1]["event"] == "Finished Renamarr successfully"
+    assert events[-1]["file_renames_success"] == result.file_renames.success
+    assert events[-1]["folder_renames_skipped"] == result.folder_renames.skipped
 
 
 def test_scan_skips_analysis_disabled_by_service(mocker: MockerFixture) -> None:
@@ -178,7 +179,7 @@ def test_scan_skips_analysis_disabled_by_service(mocker: MockerFixture) -> None:
 def test_scan_ends_after_library_discovery_failure(
     library: list[MediaItem] | ArrOperationError,
     message: str,
-    mock_loguru_error: MagicMock,
+    events: list[EventDict],
     mocker: MockerFixture,
 ) -> None:
     adapter = configured_adapter(mocker, [])
@@ -194,14 +195,12 @@ def test_scan_ends_after_library_discovery_failure(
     assert not result.successful
     adapter.get_file_rename_candidate.assert_not_called()
     adapter.list_root_folders.assert_not_called()
-    assert mock_loguru_error.call_args_list == [
-        call(message),
-        call(
-            "Finished Renamarr with 1 failures | "
-            "file renames: [ success=0, failed=0, skipped=0 ] | "
-            "folder renames: [ success=0, failed=0, skipped=0 ]"
-        ),
+    errors = [event for event in events if event["log_level"] == "error"]
+    assert [error["event"] for error in errors] == [
+        message,
+        "Finished Renamarr with failures",
     ]
+    assert errors[-1]["failure_count"] == 1
 
 
 @pytest.mark.parametrize(
@@ -246,8 +245,7 @@ def test_scan_propagates_unexpected_adapter_errors(
 
 
 def test_analysis_failure_is_recorded_and_file_renames_continue(
-    mock_loguru_debug: MagicMock,
-    mock_loguru_error: MagicMock,
+    events: list[EventDict],
     mocker: MockerFixture,
 ) -> None:
     items = [
@@ -269,17 +267,14 @@ def test_analysis_failure_is_recorded_and_file_renames_continue(
         ScanFailure(ScanPhase.ANALYSIS, (1, 2), "analysis failed"),
     )
     assert not result.successful
-    assert mock_loguru_debug.call_args_list[-1] == call(
-        "Items found: 2 | analysis: [ success=0, failed=2, skipped=0 ]"
-    )
-    assert mock_loguru_error.call_args_list == [
-        call("analysis failed"),
-        call(
-            "Finished Renamarr with 1 failures | "
-            "file renames: [ success=2, failed=0, skipped=0 ] | "
-            "folder renames: [ success=0, failed=0, skipped=2 ]"
-        ),
+    assert events[-2]["event"] == "Media analysis results"
+    assert events[-2]["analysis_failed"] == result.analysis.failed
+    errors = [event for event in events if event["log_level"] == "error"]
+    assert [error["event"] for error in errors] == [
+        "analysis failed",
+        "Finished Renamarr with failures",
     ]
+    assert errors[-1]["failure_count"] == 1
 
 
 @pytest.mark.parametrize("discovery_error", [False, True], ids=["empty", "error"])
@@ -481,7 +476,7 @@ def test_command_status_check_error_is_recorded(mocker: MockerFixture) -> None:
 
 
 def test_file_preview_failures_and_noops_do_not_block_other_items(
-    mock_loguru_error: MagicMock, mocker: MockerFixture
+    events: list[EventDict], mocker: MockerFixture
 ) -> None:
     failed = MediaItem(1, "A", "/root/A")
     skipped = MediaItem(2, "B", "/root/B")
@@ -506,14 +501,12 @@ def test_file_preview_failures_and_noops_do_not_block_other_items(
         ScanFailure(ScanPhase.FILE_RENAMES, (1,), "preview failed"),
     )
     adapter.start_file_rename.assert_called_once()
-    assert mock_loguru_error.call_args_list == [
-        call("preview failed"),
-        call(
-            "Finished Renamarr with 1 failures | "
-            "file renames: [ success=1, failed=1, skipped=1 ] | "
-            "folder renames: [ success=0, failed=0, skipped=3 ]"
-        ),
+    errors = [event for event in events if event["log_level"] == "error"]
+    assert [error["event"] for error in errors] == [
+        "preview failed",
+        "Finished Renamarr with failures",
     ]
+    assert errors[-1]["failure_count"] == 1
 
 
 def test_file_batch_planning_failure_marks_all_candidates_failed(
@@ -546,7 +539,7 @@ def test_completed_file_batch_verifies_each_item_and_preserves_partial_success(
     verification_error: bool,
     file_ids: tuple[int, ...],
     expected_message: str,
-    mock_loguru_info: MagicMock,
+    events: list[EventDict],
     mocker: MockerFixture,
 ) -> None:
     item_a = MediaItem(1, "A", "/root/A")
@@ -580,12 +573,11 @@ def test_completed_file_batch_verifies_each_item_and_preserves_partial_success(
     adapter.start_file_rename.assert_called_once_with(
         FileRenameBatch((1, 2), (10, 11, 12, 20, 21), "A, B")
     )
-    assert call("File rename completed successfully: A") not in (
-        mock_loguru_info.call_args_list
-    )
-    assert call("File rename completed successfully: B") in (
-        mock_loguru_info.call_args_list
-    )
+    assert [
+        event["item"]
+        for event in events
+        if event["event"] == "File rename completed successfully"
+    ] == ["B"]
 
 
 def test_scan_retries_only_pending_files_then_skips_completed_item(
