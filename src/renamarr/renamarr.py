@@ -14,7 +14,13 @@ from renamarr.models.command import CommandPollingSettings
 from renamarr.models.media import FileRenameCandidate, FolderRenameBatch, MediaItem
 from renamarr.models.scan import ScanFailure, ScanPhase, ScanResult, WorkSummary
 from renamarr.protocols import ArrAdapter
-from renamarr.telemetry.tracing import phase_span, record_work, set_outcome
+from renamarr.telemetry.tracing import (
+    item_span,
+    mark_exception,
+    phase_span,
+    record_work,
+    set_outcome,
+)
 
 logger = get_logger("renamarr.scan")
 
@@ -40,6 +46,7 @@ class Renamarr:
         command_polling: CommandPollingSettings = _DEFAULT_COMMAND_POLLING,
         *,
         tracer: Tracer = _NOOP_TRACER,
+        disabled_instrumentations: frozenset[str] = frozenset(),
     ) -> None:
         self.name = name
         self.adapter = adapter
@@ -47,6 +54,9 @@ class Renamarr:
         self.rename_folders = rename_folders
         self.command_polling = command_polling
         self._tracer = tracer
+        self._item_tracer = (
+            _NOOP_TRACER if "renamarr_items" in disabled_instrumentations else tracer
+        )
 
     def scan(self) -> ScanResult:
         """Run a scan and return its structured outcome."""
@@ -135,10 +145,14 @@ class Renamarr:
         candidates: list[FileRenameCandidate] = []
 
         for item in items:
-            with bound_contextvars(item=item.title):
+            with (
+                bound_contextvars(item=item.title),
+                item_span(self._item_tracer, "file_preview") as span,
+            ):
                 try:
                     candidate = self.adapter.get_file_rename_candidate(item)
                 except ArrOperationError as error:
+                    mark_exception(span, error)
                     outcomes[item.id] = _WorkOutcome.FAILED
                     self._record_failure(
                         failures, ScanPhase.FILE_RENAMES, (item.id,), error
@@ -147,9 +161,11 @@ class Renamarr:
 
                 if candidate is None:
                     logger.debug("No files need renaming")
+                    set_outcome(span, "skipped")
                     outcomes[item.id] = _WorkOutcome.SKIPPED
                     continue
 
+                set_outcome(span, "success")
                 candidates.append(candidate)
 
         if not candidates:
@@ -191,31 +207,34 @@ class Renamarr:
             for item_id in batch.item_ids:
                 candidate = candidates_by_id[item_id]
                 item = candidate.item
-                try:
-                    remaining = self.adapter.get_file_rename_candidate(item)
-                    if remaining is not None:
-                        raise ArrOperationError(
-                            f"File rename incomplete for {item.title}: "
-                            f"file ID{'s' if len(remaining.file_ids) != 1 else ''} "
-                            f"{list(remaining.file_ids)} still "
-                            f"need{'s' if len(remaining.file_ids) == 1 else ''} renaming "
-                            f"after command {command_id}; check the Arr service logs for "
-                            "filename collisions or file access errors"
+                with item_span(self._item_tracer, "file_verification") as span:
+                    try:
+                        remaining = self.adapter.get_file_rename_candidate(item)
+                        if remaining is not None:
+                            raise ArrOperationError(
+                                f"File rename incomplete for {item.title}: "
+                                f"file ID{'s' if len(remaining.file_ids) != 1 else ''} "
+                                f"{list(remaining.file_ids)} still "
+                                f"need{'s' if len(remaining.file_ids) == 1 else ''} renaming "
+                                f"after command {command_id}; check the Arr service logs for "
+                                "filename collisions or file access errors"
+                            )
+                    except ArrOperationError as error:
+                        mark_exception(span, error)
+                        outcomes[item_id] = _WorkOutcome.FAILED
+                        self._record_failure(
+                            failures, ScanPhase.FILE_RENAMES, (item_id,), error
                         )
-                except ArrOperationError as error:
-                    outcomes[item_id] = _WorkOutcome.FAILED
-                    self._record_failure(
-                        failures, ScanPhase.FILE_RENAMES, (item_id,), error
-                    )
-                    continue
+                        continue
 
-                outcomes[item_id] = _WorkOutcome.SUCCEEDED
-                logger.info(
-                    "File rename completed successfully",
-                    item=item.title,
-                    description=candidate.description,
-                    file_count=len(candidate.file_ids),
-                )
+                    set_outcome(span, "success")
+                    outcomes[item_id] = _WorkOutcome.SUCCEEDED
+                    logger.info(
+                        "File rename completed successfully",
+                        item=item.title,
+                        description=candidate.description,
+                        file_count=len(candidate.file_ids),
+                    )
 
         return self._summarize(outcomes.values())
 
@@ -235,23 +254,19 @@ class Renamarr:
 
         grouped_items: dict[str, list[MediaItem]] = {}
         for item in items:
-            with bound_contextvars(item=item.title):
+            with (
+                bound_contextvars(item=item.title),
+                item_span(self._item_tracer, "folder_preview") as span,
+            ):
                 root_folder = self._find_root_folder(item, root_folders)
-                if root_folder is None:
-                    outcomes[item.id] = _WorkOutcome.FAILED
-                    self._record_failure(
-                        failures,
-                        ScanPhase.FOLDER_RENAMES,
-                        (item.id,),
-                        ArrOperationError(
-                            f"No root folder matches media path {item.path}"
-                        ),
-                    )
-                    continue
-
                 try:
+                    if root_folder is None:
+                        raise ArrOperationError(
+                            f"No root folder matches media path {item.path}"
+                        )
                     expected_folder_name = self.adapter.get_expected_folder_name(item)
                 except ArrOperationError as error:
+                    mark_exception(span, error)
                     outcomes[item.id] = _WorkOutcome.FAILED
                     self._record_failure(
                         failures, ScanPhase.FOLDER_RENAMES, (item.id,), error
@@ -261,9 +276,11 @@ class Renamarr:
                 expected_path = PurePosixPath(root_folder) / expected_folder_name
                 if expected_path == PurePosixPath(item.path):
                     logger.debug("Media folder is already correctly named")
+                    set_outcome(span, "skipped")
                     outcomes[item.id] = _WorkOutcome.SKIPPED
                     continue
 
+                set_outcome(span, "success")
                 grouped_items.setdefault(root_folder, []).append(item)
 
         for root_folder, batch_items in grouped_items.items():

@@ -143,8 +143,7 @@ def test_otlp_delivery_for_initial_and_scheduled_jobs(
         )
     [failure] = [r for r in records if r.body.string_value == "Arr operation failed"]
     assert any(
-        s.name == "renamarr.file_renames" and s.span_id == failure.span_id
-        for s in spans
+        s.name == "renamarr.item" and s.span_id == failure.span_id for s in spans
     )
 
 
