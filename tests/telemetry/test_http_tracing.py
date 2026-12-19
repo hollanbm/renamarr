@@ -9,15 +9,17 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind, StatusCode
 from pytest_mock import MockerFixture
 
+from renamarr.models.media import MediaItem
 from renamarr.models.scan import ScanPhase
 from renamarr.telemetry.configuration import TelemetrySettings, telemetry
+from renamarr.telemetry.fields import arr_api_key, redact
 from renamarr.telemetry.http import (
     ArrOperation,
     arr_api_call,
     arr_destination,
     server_attributes,
 )
-from renamarr.telemetry.tracing import phase_span
+from renamarr.telemetry.tracing import item_span, phase_span
 
 
 @pytest.fixture
@@ -167,4 +169,41 @@ def test_only_active_arr_requests_propagate_across_concurrent_scans(
     for call in send.call_args_list:
         assert ("traceparent" in call.kwargs["headers"]) == call.args[2].endswith(
             "/inside"
+        )
+
+
+def test_exclusions_apply_to_application_and_http_spans_without_changing_outcomes(
+    mocker: MockerFixture, sink: InMemorySpanExporter
+) -> None:
+    mocker.patch.dict(
+        os.environ,
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="http://collector.test/traces",
+        RENAMARR_TRACE_EXCLUDE="paths,host,instance,errors",
+    )
+    with (
+        telemetry(TelemetrySettings.from_environment()) as tracer,
+        arr_destination.set("https://arr.test"),
+        arr_api_key.set("sample/key value"),
+        tracer.start_as_current_span(
+            "scan", attributes={"renamarr.instance": "example"}
+        ),
+        item_span(
+            tracer, "file_preview", MediaItem(3, "sample/key value", "/media/sample")
+        ),
+        arr_api_call.set(ArrOperation.FILE_PREVIEW),
+        tracer.start_as_current_span("GET", kind=SpanKind.CLIENT) as request,
+    ):
+        request.set_status(StatusCode.ERROR)
+        assert (
+            redact("sample%2Fkey+value sample%2Fkey%20value") == "[REDACTED] [REDACTED]"
+        )
+    http, item, scan = sink.get_finished_spans()
+    assert scan.attributes == {}
+    assert http.status.status_code == StatusCode.ERROR
+    for span in (http, item):
+        assert (
+            span.attributes and span.attributes["renamarr.media.title"] == "[REDACTED]"
+        )
+        assert span.attributes.keys().isdisjoint(
+            {"renamarr.media.path", "server.address", "renamarr.instance", "error.type"}
         )

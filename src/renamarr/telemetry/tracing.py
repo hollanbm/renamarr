@@ -6,6 +6,7 @@ from opentelemetry.trace import Span, StatusCode, Tracer
 
 from renamarr.models.media import MediaItem
 from renamarr.models.scan import ScanPhase, ScanResult, WorkSummary
+from renamarr.telemetry.fields import redact
 from renamarr.telemetry.http import media_attributes, server_attributes, summarize_http
 from renamarr.telemetry.logging import operational_attributes
 
@@ -42,7 +43,10 @@ def item_span(
     item: MediaItem,
 ) -> Generator[Span]:
     """Scope media details to this operation and its HTTP requests."""
-    media = {"renamarr.media.title": item.title, "renamarr.media.path": item.path}
+    media = {
+        "renamarr.media.title": redact(item.title),
+        "renamarr.media.path": redact(item.path),
+    }
     with (
         media_attributes.set(media),
         operation_span(

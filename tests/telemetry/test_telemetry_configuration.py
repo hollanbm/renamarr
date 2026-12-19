@@ -136,3 +136,22 @@ def test_resource_identity(
     resource = create_resource()
     assert resource.attributes["service.name"] == expected
     assert resource.attributes["service.instance.id"]
+
+
+def test_trace_exclusions_are_validated_only_when_tracing(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.dict(os.environ, RENAMARR_TRACE_EXCLUDE="unknown-field", clear=True)
+    assert TelemetrySettings.from_environment() == TelemetrySettings()
+    os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] = ENDPOINT
+    with pytest.raises(SystemExit, match="RENAMARR_TRACE_EXCLUDE") as error:
+        TelemetrySettings.from_environment()
+    assert "unknown-field" not in str(error.value)
+    os.environ["RENAMARR_TRACE_EXCLUDE"] = " Titles, HOST, titles, ,"
+    assert TelemetrySettings.from_environment().excluded_trace_fields == {
+        "renamarr.media.title",
+        "renamarr.batch.description",
+        "server.address",
+        "server.port",
+        "exception.message",
+    }

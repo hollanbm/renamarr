@@ -11,6 +11,8 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from structlog.contextvars import get_contextvars
 
+from renamarr.telemetry.fields import redact
+
 
 class ArrOperation(Enum):
     """Static operation names and route templates for generated Arr clients."""
@@ -52,7 +54,7 @@ def server_attributes() -> dict[str, str]:
         hostname = urlsplit(arr_destination.get()).hostname
     except ValueError:
         return {}
-    return {"server.address": hostname} if hostname else {}
+    return {"server.address": redact(hostname)} if hostname else {}
 
 
 def _filtered_url(url: str) -> str:
@@ -131,9 +133,12 @@ def summarize_http(phase: Span) -> Generator[None]:
 class RenamarrSpanProcessor(BatchSpanProcessor):
     """Restrict automatic client spans to operational data before queueing."""
 
-    def __init__(self, exporter: SpanExporter, *, full_trace: bool) -> None:
+    def __init__(
+        self, exporter: SpanExporter, *, full_trace: bool, excluded: frozenset[str]
+    ) -> None:
         super().__init__(exporter)
         self._full_trace = full_trace
+        self._excluded = excluded
 
     def _keep_request(self, span: ReadableSpan) -> bool:
         duration = (span.end_time or 0) - (span.start_time or 0)
@@ -149,6 +154,7 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
 
     def on_end(self, span: ReadableSpan) -> None:
         """Keep the Arr host and discard raw URLs, events and status descriptions."""
+        name = span.name
         if span.kind == SpanKind.CLIENT:
             call = arr_api_call.get()
             if call is None or not self._keep_request(span):
@@ -166,7 +172,7 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
                 attributes.update(media)
             for key in ("service", "instance"):
                 if isinstance(value := context.get(key), str):
-                    attributes[f"renamarr.{key}"] = value
+                    attributes[f"renamarr.{key}"] = redact(value)
             if span.status.status_code == StatusCode.ERROR:
                 attributes["error.type"] = str(
                     attributes.get(
@@ -174,8 +180,17 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
                         attributes.get("http.status_code", "transport_error"),
                     )
                 )
-            span = ReadableSpan(
-                name=f"{span.name} {call.route}",
+            name = f"{span.name} {call.route}"
+        elif self._excluded:
+            attributes = dict(span.attributes or {})
+        else:
+            super().on_end(span)
+            return
+        for field in self._excluded:
+            attributes.pop(field, None)
+        super().on_end(
+            ReadableSpan(
+                name=name,
                 context=span.context,
                 parent=span.parent,
                 resource=span.resource,
@@ -186,4 +201,4 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
                 end_time=span.end_time,
                 instrumentation_scope=span.instrumentation_scope,
             )
-        super().on_end(span)
+        )

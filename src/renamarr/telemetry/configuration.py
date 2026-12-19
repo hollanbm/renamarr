@@ -15,6 +15,7 @@ from opentelemetry.sdk.resources import OTELResourceDetector, Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import NoOpTracer, Tracer
 
+from renamarr.telemetry.fields import excluded_fields
 from renamarr.telemetry.http import RenamarrSpanProcessor, instrument_arr_http
 from renamarr.telemetry.logging import TelemetryHandler
 
@@ -94,6 +95,7 @@ class TelemetrySettings:
     traces: bool = False
     disabled_instrumentations: frozenset[str] = frozenset()
     full_trace: bool = False
+    excluded_trace_fields: frozenset[str] = frozenset()
 
     @classmethod
     def from_environment(cls) -> TelemetrySettings:
@@ -109,6 +111,11 @@ class TelemetrySettings:
             logs=_enabled("LOGS"),
             traces=traces,
             full_trace=traces and detail == "full",
+            excluded_trace_fields=excluded_fields(
+                os.getenv("RENAMARR_TRACE_EXCLUDE", "")
+            )
+            if traces
+            else frozenset(),
             disabled_instrumentations=frozenset(
                 name.strip().lower() for name in disabled.split(",")
             ).intersection({"renamarr_items", "renamarr_polling", "urllib3"}),
@@ -156,7 +163,9 @@ def telemetry(settings: TelemetrySettings) -> Generator[Tracer]:
                 cleanup.callback(_shutdown, traces)
                 traces.add_span_processor(
                     RenamarrSpanProcessor(
-                        OTLPSpanExporter(), full_trace=settings.full_trace
+                        OTLPSpanExporter(),
+                        full_trace=settings.full_trace,
+                        excluded=settings.excluded_trace_fields,
                     )
                 )
                 tracer = traces.get_tracer("renamarr")
