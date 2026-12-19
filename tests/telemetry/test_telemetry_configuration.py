@@ -51,6 +51,33 @@ def test_activation(
 
 
 @pytest.mark.parametrize(
+    "disabled",
+    [
+        {"renamarr_items"},
+        {"renamarr_polling"},
+        {"urllib3"},
+        {"renamarr_items", "renamarr_polling", "urllib3"},
+    ],
+)
+def test_detail_opt_outs_preserve_both_signals(
+    disabled: set[str], mocker: MockerFixture
+) -> None:
+    mocker.patch.dict(
+        os.environ,
+        {
+            "OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT,
+            "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS": ", ".join(
+                ["requests", *sorted(disabled), ""]
+            ),
+        },
+        clear=True,
+    )
+    assert TelemetrySettings.from_environment() == TelemetrySettings(
+        True, True, frozenset(disabled)
+    )
+
+
+@pytest.mark.parametrize(
     ("key", "value"),
     [
         ("LOGS_EXPORTER", "console"),
