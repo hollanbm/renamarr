@@ -4,23 +4,29 @@ from typing import Literal
 
 from opentelemetry.trace import Span, StatusCode, Tracer
 
-from renamarr.models.media import MediaItem
+from renamarr.models.media import FileRenameBatch, FolderRenameBatch, MediaItem
 from renamarr.models.scan import ScanPhase, ScanResult, WorkSummary
-from renamarr.telemetry.fields import redact
-from renamarr.telemetry.http import media_attributes, server_attributes, summarize_http
+from renamarr.telemetry.fields import TraceValues, operation_attributes, redact
+from renamarr.telemetry.http import server_attributes, summarize_http
 from renamarr.telemetry.logging import operational_attributes
 
 
 def set_outcome(span: Span, outcome: str) -> None:
-    """Mark handled failures without attaching exception text to the span."""
+    """Set the outcome and mark handled failures as errors."""
     span.set_attribute("renamarr.outcome", outcome)
     if outcome == "failed":
         span.set_status(StatusCode.ERROR)
 
 
 def mark_exception(span: Span, error: Exception) -> None:
-    """Report only the exception type to avoid exposing request or media details."""
+    """Record an error summary without serializing response bodies or headers."""
     span.set_attribute("error.type", type(error).__name__)
+    if error.__cause__ is not None:
+        message = getattr(error.__cause__, "reason", None)
+    else:
+        message = next(iter(error.args), None)
+    if isinstance(message, str):
+        span.set_attribute("exception.message", redact(message))
     set_outcome(span, "failed")
 
 
@@ -43,12 +49,13 @@ def item_span(
     item: MediaItem,
 ) -> Generator[Span]:
     """Scope media details to this operation and its HTTP requests."""
-    media = {
+    media: TraceValues = {
+        "renamarr.media.id": item.id,
         "renamarr.media.title": redact(item.title),
         "renamarr.media.path": redact(item.path),
     }
     with (
-        media_attributes.set(media),
+        operation_attributes.set(media),
         operation_span(
             tracer,
             "renamarr.item",
@@ -59,10 +66,44 @@ def item_span(
 
 
 @contextmanager
+def batch_context(batch: FileRenameBatch | FolderRenameBatch) -> Generator[None]:
+    """Share a batch's attributes with its submission, waits and status requests."""
+    fields: TraceValues = {
+        "renamarr.batch.item_count": len(batch.item_ids),
+        "renamarr.batch.item_ids": batch.item_ids,
+    }
+    if isinstance(batch, FileRenameBatch):
+        fields["renamarr.batch.file_ids"] = batch.file_ids
+        fields["renamarr.batch.file_count"] = len(batch.file_ids)
+        description = batch.description
+    else:
+        fields["renamarr.batch.root"] = redact(batch.root_folder_path)
+        description = ", ".join(batch.titles)
+    fields["renamarr.batch.description"] = redact(description)
+    with operation_attributes.set(fields):
+        yield
+
+
+@contextmanager
+def command_span(tracer: Tracer, command: str, command_id: int) -> Generator[Span]:
+    """Identify a command and its batch on both the wait and its HTTP polls."""
+    fields: TraceValues = {
+        **(operation_attributes.get() or {}),
+        "renamarr.command": command,
+        "renamarr.command.id": command_id,
+    }
+    with (
+        operation_attributes.set(fields),
+        operation_span(tracer, "renamarr.command.wait", fields) as span,
+    ):
+        yield span
+
+
+@contextmanager
 def operation_span(
-    tracer: Tracer, name: str, attributes: dict[str, str]
+    tracer: Tracer, name: str, attributes: TraceValues
 ) -> Generator[Span]:
-    """Record failures without including exception messages or stack traces."""
+    """Capture failures without automatic exception events or stack traces."""
     with tracer.start_as_current_span(
         name,
         attributes=attributes,

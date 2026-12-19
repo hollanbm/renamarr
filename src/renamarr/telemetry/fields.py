@@ -1,6 +1,10 @@
 from contextvars import ContextVar
 from urllib.parse import quote, quote_plus
 
+type TraceValues = dict[str, str | int | tuple[int, ...]]
+operation_attributes = ContextVar[TraceValues | None](
+    "operation_attributes", default=None
+)
 arr_api_key = ContextVar("arr_api_key", default="")
 
 _GROUPS = {

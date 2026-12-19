@@ -11,7 +11,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from structlog.contextvars import get_contextvars
 
-from renamarr.telemetry.fields import redact
+from renamarr.telemetry.fields import operation_attributes, redact
 
 
 class ArrOperation(Enum):
@@ -39,7 +39,6 @@ class ArrOperation(Enum):
 
 arr_destination = ContextVar("arr_destination", default="")
 arr_api_call = ContextVar[ArrOperation | None]("arr_api_call", default=None)
-media_attributes = ContextVar[dict[str, str] | None]("media_attributes", default=None)
 _HTTP_FIELDS = {
     "http.method",
     "http.request.method",
@@ -168,8 +167,8 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
             attributes["url.template"] = call.route
             attributes["renamarr.operation"] = call.operation
             attributes.update(server_attributes())
-            if media := media_attributes.get():
-                attributes.update(media)
+            if details := operation_attributes.get():
+                attributes.update(details)
             for key in ("service", "instance"):
                 if isinstance(value := context.get(key), str):
                     attributes[f"renamarr.{key}"] = redact(value)

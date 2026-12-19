@@ -271,12 +271,13 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         else:
             assert not addresses
         media = {
-            attr.key: attr.value.string_value
+            attr.key: attr.value.string_value or attr.value.int_value
             for attr in span.attributes
             if attr.key.startswith("renamarr.media.")
         }
         if span.name in {"renamarr.item", "GET /api/v3/rename"}:
             assert media == {
+                "renamarr.media.id": 91824,
                 "renamarr.media.title": "Sample Title",
                 "renamarr.media.path": "/media/sample",
             }
@@ -351,6 +352,9 @@ def test_generated_arr_clients_export_only_safe_http_spans(
             "renamarr.instance",
             "url.template",
             "renamarr.operation",
+            "renamarr.media.id",
+            "renamarr.command",
+            "renamarr.command.id",
             "renamarr.media.title",
             "renamarr.media.path",
             "http.method",
@@ -365,6 +369,7 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         if failed:
             assert fields["error.type"].string_value == "400"
         if path.endswith("/731") and not disabled:
+            assert fields["renamarr.command.id"].int_value == 731
             assert parent.name == "renamarr.command.wait"
         elif "/rename" in path:
             assert parent.name == (

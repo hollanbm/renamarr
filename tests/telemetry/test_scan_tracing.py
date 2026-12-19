@@ -48,14 +48,14 @@ def test_instance_trace(
     if scenario == "partial":
         adapter.get_file_rename_candidate.side_effect = [
             None,
-            ArrOperationError("private"),
+            ArrOperationError("lookup error"),
         ]
     elif scenario == "empty":
         adapter.list_media_items.return_value = []
     elif scenario == "unexpected":
-        adapter.list_media_items.side_effect = ValueError("private")
+        adapter.list_media_items.side_effect = ValueError("unexpected error")
     elif scenario == "close":
-        adapter.close.side_effect = ValueError("private")
+        adapter.close.side_effect = ValueError()
     mocker.patch.dict(
         os.environ,
         OTEL_EXPORTER_OTLP_ENDPOINT="http://collector.test",
@@ -82,6 +82,10 @@ def test_instance_trace(
         )
         if scenario == "partial":
             assert items[1].status.status_code == StatusCode.ERROR
+            assert (
+                items[1].attributes
+                and items[1].attributes["exception.message"] == "lookup error"
+            )
             assert (
                 items[1].attributes
                 and items[1].attributes["error.type"] == "ArrOperationError"
@@ -116,6 +120,9 @@ def test_instance_trace(
         assert children[1].status.status_code == StatusCode.ERROR
     if scenario in {"unexpected", "close"}:
         assert root.attributes["error.type"] == "ValueError"
+        assert root.attributes.get("exception.message") == (
+            "unexpected error" if scenario == "unexpected" else None
+        )
     provider.shutdown()
 
 
@@ -162,14 +169,21 @@ def test_item_operations_and_batch_parentage(
         phases["renamarr.folder_renames"],
         phases["renamarr.folder_renames"],
     ]
-    assert [s.attributes for s in waits] == [
-        {
-            "renamarr.command": command,
-            "renamarr.poll_attempts": 1,
-            "renamarr.outcome": "success",
-        }
-        for command in ("file_rename", "folder_move", "folder_rescan")
-    ]
+    for command_id, (wait, command) in enumerate(
+        zip(waits, ("file_rename", "folder_move", "folder_rescan"), strict=True), 1
+    ):
+        assert wait.attributes and wait.attributes["renamarr.command"] == command
+        assert wait.attributes["renamarr.command.id"] == command_id
+        assert wait.attributes["renamarr.poll_attempts"] == 1
+        assert wait.attributes["renamarr.outcome"] == "success"
+        assert wait.attributes["renamarr.batch.item_ids"] == (1,)
+        assert wait.attributes["renamarr.batch.item_count"] == 1
+        assert wait.attributes["renamarr.batch.description"] == item.title
+        if command_id == 1:
+            assert wait.attributes["renamarr.batch.file_ids"] == (2,)
+            assert wait.attributes["renamarr.batch.file_count"] == 1
+        else:
+            assert wait.attributes["renamarr.batch.root"] == "/root"
     items = [s for s in spans if s.name == "renamarr.item"]
     if disabled:
         assert not items
@@ -179,6 +193,7 @@ def test_item_operations_and_batch_parentage(
             "renamarr.operation": operation,
             "renamarr.outcome": "success",
             "renamarr.media.title": item.title,
+            "renamarr.media.id": item.id,
             "renamarr.media.path": item.path,
         }
         for operation in ("file_preview", "file_verification", "folder_preview")
@@ -204,9 +219,10 @@ def test_analysis_wait_includes_all_status_attempts(
     adapter = mocker.Mock(spec=ArrAdapter)
     adapter.list_media_items.return_value = [MediaItem(1, "private", "/private")]
     adapter.get_file_rename_candidate.return_value = None
+    adapter.start_media_analysis.return_value = 42
     adapter.get_command_status.side_effect = [
         CommandStatus(False, False),
-        ArrOperationError("private")
+        ArrOperationError("lookup error")
         if scenario == "lookup_failed"
         else CommandStatus(True, scenario != "unsuccessful"),
     ]
@@ -234,6 +250,7 @@ def test_analysis_wait_includes_all_status_attempts(
     assert analysis.attributes
     assert not wait.events and not wait.status.description
     assert wait.attributes and wait.attributes["renamarr.command"] == "analysis"
+    assert wait.attributes["renamarr.command.id"] == 42
     assert (
         wait.attributes["renamarr.poll_attempts"]
         == adapter.get_command_status.call_count

@@ -15,9 +15,10 @@ from renamarr.models.media import FileRenameCandidate, FolderRenameBatch, MediaI
 from renamarr.models.scan import ScanFailure, ScanPhase, ScanResult, WorkSummary
 from renamarr.protocols import ArrAdapter
 from renamarr.telemetry.tracing import (
+    batch_context,
+    command_span,
     item_span,
     mark_exception,
-    operation_span,
     phase_span,
     record_work,
     set_outcome,
@@ -201,10 +202,11 @@ class Renamarr:
                 file_count=len(batch.file_ids),
             )
             try:
-                command_id = self.adapter.start_file_rename(batch)
-                self._wait_for_command(
-                    command_id, "file_rename", f"file rename: {batch.description}"
-                )
+                with batch_context(batch):
+                    command_id = self.adapter.start_file_rename(batch)
+                    self._wait_for_command(
+                        command_id, "file_rename", f"file rename: {batch.description}"
+                    )
             except ArrOperationError as error:
                 for item_id in batch.item_ids:
                     outcomes[item_id] = _WorkOutcome.FAILED
@@ -296,19 +298,20 @@ class Renamarr:
             batch = FolderRenameBatch(root_folder, tuple(batch_items))
             logger.info("Renaming folders", titles=batch.titles)
             try:
-                move_command_id = self.adapter.move_folder(batch)
-                if move_command_id is not None:
+                with batch_context(batch):
+                    move_command_id = self.adapter.move_folder(batch)
+                    if move_command_id is not None:
+                        self._wait_for_command(
+                            move_command_id,
+                            "folder_move",
+                            f"folder move: {', '.join(batch.titles)}",
+                        )
+                    command_id = self.adapter.start_folder_rescan(batch)
                     self._wait_for_command(
-                        move_command_id,
-                        "folder_move",
-                        f"folder move: {', '.join(batch.titles)}",
+                        command_id,
+                        "folder_rescan",
+                        f"folder rescan: {', '.join(batch.titles)}",
                     )
-                command_id = self.adapter.start_folder_rescan(batch)
-                self._wait_for_command(
-                    command_id,
-                    "folder_rescan",
-                    f"folder rescan: {', '.join(batch.titles)}",
-                )
             except ArrOperationError as error:
                 for item_id in batch.item_ids:
                     outcomes[item_id] = _WorkOutcome.FAILED
@@ -329,9 +332,7 @@ class Renamarr:
         command: Literal["analysis", "file_rename", "folder_move", "folder_rescan"],
         description: str,
     ) -> None:
-        with operation_span(
-            self._polling_tracer, "renamarr.command.wait", {"renamarr.command": command}
-        ) as span:
+        with command_span(self._polling_tracer, command, command_id) as span:
             started_at = time.monotonic()
             attempts = 0
             while True:
