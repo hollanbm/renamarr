@@ -20,5 +20,6 @@ sonarr:
 | [Scheduling](scheduling.md)           | Recurring intervals and one-off jobs                           |
 | [Command polling](command-polling.md) | How long to wait for each service command                      |
 | [Logging](logging.md)                 | Log levels, file locations, rotation and retention             |
+| [OpenTelemetry](opentelemetry.md)     | Optional OTLP log export, tracing and correlation              |
 
 For complete examples, see [recurring jobs](../getting-started/installation.md) and [external scheduling](../getting-started/external-scheduler.md).
