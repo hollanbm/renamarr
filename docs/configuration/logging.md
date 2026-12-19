@@ -25,7 +25,7 @@ Restart Renamarr after changing the environment. With Docker Compose, recreate t
 Plaintext stdout uses ANSI colors even when redirected. File logging disables colors for all formats.
 
 ```text
-2026-12-19T04:50:34.554856Z [info     ] Starting Renamarr              instance=shows service=sonarr
+2026-12-19T04:50:34.554856Z [info] Starting Renamarr              instance=shows service=sonarr
 ```
 
 ### JSON
