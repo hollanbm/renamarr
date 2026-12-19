@@ -170,6 +170,7 @@ class TestMain:
             rename_folders=False,
             command_polling=CommandPollingSettings(45, 5),
             tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -390,6 +391,7 @@ radarr:
             rename_folders=True,
             command_polling=config.sonarr[0].renamarr.command_polling,
             tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -492,6 +494,7 @@ radarr:
             rename_folders=service_config.renamarr.rename_folders,
             command_polling=service_config.renamarr.command_polling,
             tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         assert renamarr.call_args_list == [
             expected_renamarr_call,
@@ -554,6 +557,7 @@ radarr:
                 rename_folders=instance_config.renamarr.rename_folders,
                 command_polling=instance_config.renamarr.command_polling,
                 tracer=mocker.ANY,
+                disabled_instrumentations=frozenset(),
             )
             for (_, instance_config), adapter in zip(
                 enabled_instances, adapters, strict=True
@@ -669,6 +673,7 @@ radarr:
             rename_folders=config.radarr[0].renamarr.rename_folders,
             command_polling=config.radarr[0].renamarr.command_polling,
             tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -697,6 +702,7 @@ radarr:
             rename_folders=True,
             command_polling=config.radarr[0].renamarr.command_polling,
             tracer=mocker.ANY,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()

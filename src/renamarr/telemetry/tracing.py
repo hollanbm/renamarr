@@ -1,5 +1,6 @@
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
+from typing import Literal
 
 from opentelemetry.trace import Span, StatusCode, Tracer
 
@@ -20,12 +21,29 @@ def mark_exception(span: Span, error: Exception) -> None:
     set_outcome(span, "failed")
 
 
-@contextmanager
-def phase_span(tracer: Tracer, phase: ScanPhase) -> Generator[Span]:
+def phase_span(tracer: Tracer, phase: ScanPhase) -> AbstractContextManager[Span]:
     """Measure one scan phase without recording raw exceptions."""
+    return operation_span(
+        tracer, f"renamarr.{phase.value}", {"renamarr.phase": phase.value}
+    )
+
+
+def item_span(
+    tracer: Tracer,
+    operation: Literal["file_preview", "file_verification", "folder_preview"],
+) -> AbstractContextManager[Span]:
+    """Measure one item operation without exposing its identity."""
+    return operation_span(tracer, "renamarr.item", {"renamarr.operation": operation})
+
+
+@contextmanager
+def operation_span(
+    tracer: Tracer, name: str, attributes: dict[str, str]
+) -> Generator[Span]:
+    """Record failures without including exception messages or stack traces."""
     with tracer.start_as_current_span(
-        f"renamarr.{phase.value}",
-        attributes={"renamarr.phase": phase.value},
+        name,
+        attributes=attributes,
         record_exception=False,
         set_status_on_exception=False,
     ) as span:
