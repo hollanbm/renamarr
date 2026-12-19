@@ -302,7 +302,9 @@ radarr:
             mocker.call.load_dotenv(".env.local"),
             mocker.call.logging_configurator(),
         ]
-        self.logging_configurator.configure_stdout.assert_called_once_with()
+        self.logging_configurator.configure_stdout.assert_called_once_with(
+            correlate=False
+        )
 
     def test_scheduler_loop_runs_pending_and_updates_health(
         self, mocker: MockerFixture

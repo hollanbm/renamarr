@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -52,7 +54,9 @@ def test_instance_trace(
     elif scenario == "close":
         adapter.close.side_effect = ValueError("private")
     app = Main()
-    app._tracer = provider.get_tracer("renamarr")
+    mocker.patch(
+        "main.telemetry", return_value=nullcontext(provider.get_tracer("renamarr"))
+    )
     app.start()
     *children, root = sink.get_finished_spans()
     assert root.name == "renamarr.scan"

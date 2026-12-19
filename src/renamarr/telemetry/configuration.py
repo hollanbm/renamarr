@@ -1,9 +1,24 @@
+import logging
 import os
+from collections.abc import Generator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from threading import Thread
 from typing import Literal
 from urllib.parse import urlsplit
 
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import OTELResourceDetector, Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.trace import NoOpTracer, Tracer
+
+from renamarr.telemetry.logging import TelemetryHandler
+
+_SHUTDOWN_SECONDS = 3
 
 
 def _enabled(signal: Literal["LOGS", "TRACES"]) -> bool:
@@ -65,3 +80,56 @@ def create_resource() -> Resource:
     """Use the SDK's service identity precedence with a Renamarr default."""
     name = OTELResourceDetector().detect().attributes.get("service.name", "renamarr")
     return Resource.create({"service.name": name})
+
+
+def _shutdown(provider: LoggerProvider | TracerProvider) -> None:
+    """Limit shutdown time even when a batch exporter blocks during flush."""
+
+    def drain() -> None:
+        try:
+            try:
+                provider.force_flush(timeout_millis=_SHUTDOWN_SECONDS * 1000)
+            finally:
+                provider.shutdown()
+        except Exception:  # noqa: BLE001 - Preserve the application's exit status.
+            logging.getLogger("opentelemetry").warning("OTLP shutdown failed")
+
+    worker = Thread(target=drain, name="renamarr-otel-shutdown", daemon=True)
+    worker.start()
+    worker.join(_SHUTDOWN_SECONDS)
+    if worker.is_alive():
+        logging.getLogger("opentelemetry").warning("OTLP shutdown timed out")
+
+
+@contextmanager
+def telemetry(settings: TelemetrySettings) -> Generator[Tracer]:
+    """Own the providers and log handler for the entire application run."""
+    if not settings.logs and not settings.traces:
+        yield NoOpTracer()
+        return
+
+    with ExitStack() as cleanup:
+        tracer: Tracer = NoOpTracer()
+        try:
+            resource = create_resource()
+            if settings.traces:
+                traces = TracerProvider(resource=resource, shutdown_on_exit=False)
+                cleanup.callback(_shutdown, traces)
+                traces.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+                tracer = traces.get_tracer("renamarr")
+            if settings.logs:
+                logs = LoggerProvider(resource=resource, shutdown_on_exit=False)
+                cleanup.callback(_shutdown, logs)
+                logs.add_log_record_processor(
+                    BatchLogRecordProcessor(OTLPLogExporter())
+                )
+                handler = TelemetryHandler(logs.get_logger("renamarr"))
+                namespace = logging.getLogger("renamarr")
+                namespace.addHandler(handler)
+                cleanup.callback(handler.close)
+                cleanup.callback(namespace.removeHandler, handler)
+        except ValueError, TypeError:
+            raise SystemExit(
+                "Unable to initialize OTLP. Check the OpenTelemetry settings."
+            ) from None
+        yield tracer
