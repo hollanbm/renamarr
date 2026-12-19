@@ -46,6 +46,15 @@ _HTTP_FIELDS = {
 }
 
 
+def server_attributes() -> dict[str, str]:
+    """Identify the configured Arr host without exposing its full URL."""
+    try:
+        hostname = urlsplit(arr_destination.get()).hostname
+    except ValueError:
+        return {}
+    return {"server.address": hostname} if hostname else {}
+
+
 def _filtered_url(url: str) -> str:
     """Exclude unrelated requests before urllib3 injects trace headers."""
     base = arr_destination.get()
@@ -139,7 +148,7 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
         return self._full_trace or failed or slow or span.name != "GET"
 
     def on_end(self, span: ReadableSpan) -> None:
-        """Discard connection details, exception events and status descriptions."""
+        """Keep the Arr host and discard raw URLs, events and status descriptions."""
         if span.kind == SpanKind.CLIENT:
             call = arr_api_call.get()
             if call is None or not self._keep_request(span):
@@ -152,6 +161,7 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
             }
             attributes["url.template"] = call.route
             attributes["renamarr.operation"] = call.operation
+            attributes.update(server_attributes())
             if media := media_attributes.get():
                 attributes.update(media)
             for key in ("service", "instance"):

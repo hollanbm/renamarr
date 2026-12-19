@@ -239,9 +239,13 @@ def test_generated_arr_clients_export_only_safe_http_spans(
     exported = [
         body for route in ("/v1/logs", "/v1/traces") for body in receiver[route]
     ]
-    assert all(b"private" not in body and b"127.0.0.1" not in body for body in exported)
     assert all(
-        b"Sample Title" not in body and b"/media/sample" not in body
+        b"private" not in body and b"127.0.0.1:" not in body for body in exported
+    )
+    assert all(
+        b"Sample Title" not in body
+        and b"/media/sample" not in body
+        and b"127.0.0.1" not in body
         for body in receiver["/v1/logs"]
     )
     spans = {
@@ -259,6 +263,13 @@ def test_generated_arr_clients_export_only_safe_http_spans(
     assert len(requests) == 10
     clients = [s for s in spans.values() if s.kind == s.SPAN_KIND_CLIENT]
     for span in spans.values():
+        addresses = [
+            a.value.string_value for a in span.attributes if a.key == "server.address"
+        ]
+        if span.name == "renamarr.item" or span.kind == span.SPAN_KIND_CLIENT:
+            assert addresses == ["127.0.0.1"]
+        else:
+            assert not addresses
         media = {
             attr.key: attr.value.string_value
             for attr in span.attributes
@@ -335,6 +346,7 @@ def test_generated_arr_clients_export_only_safe_http_spans(
             }[template]
         )
         assert fields.keys() <= {
+            "server.address",
             "renamarr.service",
             "renamarr.instance",
             "url.template",

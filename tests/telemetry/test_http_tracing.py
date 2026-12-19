@@ -11,7 +11,12 @@ from pytest_mock import MockerFixture
 
 from renamarr.models.scan import ScanPhase
 from renamarr.telemetry.configuration import TelemetrySettings, telemetry
-from renamarr.telemetry.http import ArrOperation, arr_api_call, arr_destination
+from renamarr.telemetry.http import (
+    ArrOperation,
+    arr_api_call,
+    arr_destination,
+    server_attributes,
+)
 from renamarr.telemetry.tracing import phase_span
 
 
@@ -22,6 +27,24 @@ def sink(mocker: MockerFixture) -> InMemorySpanExporter:
         "renamarr.telemetry.configuration.OTLPSpanExporter", return_value=exporter
     )
     return exporter
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (
+            "https://synthetic@arr.example.test:8989/base?query=private#frag",
+            {"server.address": "arr.example.test"},
+        ),
+        ("http://[2001:db8::1]:7878", {"server.address": "2001:db8::1"}),
+        ("http://[invalid", {}),
+    ],
+)
+def test_server_attributes_only_include_the_configured_host(
+    url: str, expected: dict[str, str]
+) -> None:
+    with arr_destination.set(url):
+        assert server_attributes() == expected
 
 
 def test_unscoped_client_spans_are_discarded(sink: InMemorySpanExporter) -> None:
@@ -96,6 +119,7 @@ def test_transport_errors_are_sanitized_and_respect_sampling(
     assert request.parent == parent.context
     assert request.status.status_code == StatusCode.ERROR
     assert request.attributes and request.attributes["error.type"] == "transport_error"
+    assert request.attributes["server.address"] == "arr.test"
     assert not request.events and not request.status.description
     assert "private" not in str(request.attributes)
 

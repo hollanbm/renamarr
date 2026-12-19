@@ -6,7 +6,7 @@ from opentelemetry.trace import Span, StatusCode, Tracer
 
 from renamarr.models.media import MediaItem
 from renamarr.models.scan import ScanPhase, ScanResult, WorkSummary
-from renamarr.telemetry.http import media_attributes, summarize_http
+from renamarr.telemetry.http import media_attributes, server_attributes, summarize_http
 from renamarr.telemetry.logging import operational_attributes
 
 
@@ -46,7 +46,9 @@ def item_span(
     with (
         media_attributes.set(media),
         operation_span(
-            tracer, "renamarr.item", {"renamarr.operation": operation, **media}
+            tracer,
+            "renamarr.item",
+            {"renamarr.operation": operation, **media, **server_attributes()},
         ) as span,
     ):
         yield span
