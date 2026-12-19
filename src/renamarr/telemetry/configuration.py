@@ -92,13 +92,21 @@ class TelemetrySettings:
 
     logs: bool = False
     traces: bool = False
+    disabled_instrumentations: frozenset[str] = frozenset()
 
     @classmethod
     def from_environment(cls) -> TelemetrySettings:
         """Resolve explicit opt-outs before applying endpoint defaults."""
         if os.getenv("OTEL_SDK_DISABLED", "").strip().lower() == "true":
             return cls()
-        return cls(logs=_enabled("LOGS"), traces=_enabled("TRACES"))
+        disabled = os.getenv("OTEL_PYTHON_DISABLED_INSTRUMENTATIONS", "")
+        return cls(
+            logs=_enabled("LOGS"),
+            traces=_enabled("TRACES"),
+            disabled_instrumentations=frozenset(
+                name.strip().lower() for name in disabled.split(",")
+            ).intersection({"renamarr_items", "renamarr_polling", "urllib3"}),
+        )
 
 
 def create_resource() -> Resource:
