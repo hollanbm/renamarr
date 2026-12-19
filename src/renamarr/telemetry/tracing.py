@@ -1,11 +1,12 @@
 from collections.abc import Generator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from typing import Literal
 
 from opentelemetry.trace import Span, StatusCode, Tracer
 
+from renamarr.models.media import MediaItem
 from renamarr.models.scan import ScanPhase, ScanResult, WorkSummary
-from renamarr.telemetry.http import summarize_http
+from renamarr.telemetry.http import media_attributes, summarize_http
 from renamarr.telemetry.logging import operational_attributes
 
 
@@ -34,12 +35,21 @@ def phase_span(tracer: Tracer, phase: ScanPhase) -> Generator[Span]:
         yield span
 
 
+@contextmanager
 def item_span(
     tracer: Tracer,
     operation: Literal["file_preview", "file_verification", "folder_preview"],
-) -> AbstractContextManager[Span]:
-    """Measure one item operation without exposing its identity."""
-    return operation_span(tracer, "renamarr.item", {"renamarr.operation": operation})
+    item: MediaItem,
+) -> Generator[Span]:
+    """Scope media details to this operation and its HTTP requests."""
+    media = {"renamarr.media.title": item.title, "renamarr.media.path": item.path}
+    with (
+        media_attributes.set(media),
+        operation_span(
+            tracer, "renamarr.item", {"renamarr.operation": operation, **media}
+        ) as span,
+    ):
+        yield span
 
 
 @contextmanager

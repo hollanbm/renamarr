@@ -34,7 +34,9 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
                 "mediamanagement": {"enableMediaInfo": True},
                 "731": {"status": "completed", "result": "successful"},
                 "rename": [],
-            }.get(route, [{"id": 91824, "title": "private", "path": "/private"}])
+            }.get(
+                route, [{"id": 91824, "title": "Sample Title", "path": "/media/sample"}]
+            )
             if route == "rename" and self.path.startswith("/private/sonarr"):
                 self.respond({"message": "private error"}, 400)
             else:
@@ -238,6 +240,10 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         body for route in ("/v1/logs", "/v1/traces") for body in receiver[route]
     ]
     assert all(b"private" not in body and b"127.0.0.1" not in body for body in exported)
+    assert all(
+        b"Sample Title" not in body and b"/media/sample" not in body
+        for body in receiver["/v1/logs"]
+    )
     spans = {
         span.span_id: span
         for body in receiver["/v1/traces"]
@@ -252,6 +258,19 @@ def test_generated_arr_clients_export_only_safe_http_spans(
     }
     assert len(requests) == 10
     clients = [s for s in spans.values() if s.kind == s.SPAN_KIND_CLIENT]
+    for span in spans.values():
+        media = {
+            attr.key: attr.value.string_value
+            for attr in span.attributes
+            if attr.key.startswith("renamarr.media.")
+        }
+        if span.name in {"renamarr.item", "GET /api/v3/rename"}:
+            assert media == {
+                "renamarr.media.title": "Sample Title",
+                "renamarr.media.path": "/media/sample",
+            }
+        else:
+            assert not media
     if disabled == "urllib3":
         assert not clients
         assert all(headers == [b""] for headers in requests.values())
@@ -320,6 +339,8 @@ def test_generated_arr_clients_export_only_safe_http_spans(
             "renamarr.instance",
             "url.template",
             "renamarr.operation",
+            "renamarr.media.title",
+            "renamarr.media.path",
             "http.method",
             "http.status_code",
             "http.request.method",

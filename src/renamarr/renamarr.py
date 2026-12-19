@@ -154,7 +154,7 @@ class Renamarr:
         for item in items:
             with (
                 bound_contextvars(item=item.title),
-                item_span(self._item_tracer, "file_preview") as span,
+                item_span(self._item_tracer, "file_preview", item) as span,
             ):
                 try:
                     candidate = self.adapter.get_file_rename_candidate(item)
@@ -216,7 +216,7 @@ class Renamarr:
             for item_id in batch.item_ids:
                 candidate = candidates_by_id[item_id]
                 item = candidate.item
-                with item_span(self._item_tracer, "file_verification") as span:
+                with item_span(self._item_tracer, "file_verification", item) as span:
                     try:
                         remaining = self.adapter.get_file_rename_candidate(item)
                         if remaining is not None:
@@ -265,7 +265,7 @@ class Renamarr:
         for item in items:
             with (
                 bound_contextvars(item=item.title),
-                item_span(self._item_tracer, "folder_preview") as span,
+                item_span(self._item_tracer, "folder_preview", item) as span,
             ):
                 root_folder = self._find_root_folder(item, root_folders)
                 try:

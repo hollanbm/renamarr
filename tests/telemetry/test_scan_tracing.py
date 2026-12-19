@@ -41,7 +41,7 @@ def test_instance_trace(
     adapter = mocker.Mock(spec=ArrAdapter)
     mocker.patch("main.create_arr_adapter", return_value=adapter)
     adapter.list_media_items.return_value = [
-        MediaItem(1, "private", "/private"),
+        MediaItem(1, "Sample", "/media/sample"),
         MediaItem(2, "other", "/other"),
     ]
     adapter.get_file_rename_candidate.return_value = None
@@ -72,6 +72,11 @@ def test_instance_trace(
     if scenario not in {"empty", "unexpected"}:
         assert len(items) == 2
         assert all(item.parent == children[2].context for item in items)
+        assert [
+            (s.attributes["renamarr.media.title"], s.attributes["renamarr.media.path"])
+            for s in items
+            if s.attributes
+        ] == [("Sample", "/media/sample"), ("other", "/other")]
         assert (
             items[0].attributes and items[0].attributes["renamarr.outcome"] == "skipped"
         )
@@ -170,7 +175,12 @@ def test_item_operations_and_batch_parentage(
         assert not items
         return
     assert [s.attributes for s in items] == [
-        {"renamarr.operation": operation, "renamarr.outcome": "success"}
+        {
+            "renamarr.operation": operation,
+            "renamarr.outcome": "success",
+            "renamarr.media.title": item.title,
+            "renamarr.media.path": item.path,
+        }
         for operation in ("file_preview", "file_verification", "folder_preview")
     ]
     assert [s.parent for s in items] == [
