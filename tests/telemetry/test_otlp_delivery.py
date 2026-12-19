@@ -252,10 +252,31 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         assert span.trace_id.hex() == trace_id
         parent = spans[span.parent_span_id]
         assert span.trace_id == parent.trace_id
-        assert span.name == ("POST" if path.endswith("/command") else "GET")
+        _, _, service, route = path.partition("?")[0].split("/", 3)
+        template = "/" + route.replace("/731", "/{id}")
+        method = "POST" if path.endswith("/command") else "GET"
+        assert span.name == f"{method} {template}"
         assert not span.events and not span.status.message
         fields = {attr.key: attr.value for attr in span.attributes}
+        assert fields["renamarr.service"].string_value == service
+        assert fields["renamarr.instance"].string_value == service
+        assert fields["url.template"].string_value == template
+        assert (
+            fields["renamarr.operation"].string_value
+            == {
+                "/api/v3/command": "start_analysis",
+                "/api/v3/command/{id}": "command_status",
+                "/api/v3/movie": "list_movies",
+                "/api/v3/series": "list_series",
+                "/api/v3/config/mediamanagement": "media_settings",
+                "/api/v3/rename": "file_preview",
+            }[template]
+        )
         assert fields.keys() <= {
+            "renamarr.service",
+            "renamarr.instance",
+            "url.template",
+            "renamarr.operation",
             "http.method",
             "http.status_code",
             "http.request.method",

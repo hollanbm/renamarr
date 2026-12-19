@@ -34,6 +34,7 @@ from renamarr.models.media import (
     FolderRenameBatch,
     MediaItem,
 )
+from renamarr.telemetry.http import ArrOperation
 
 
 class _SonarrCommandResource(CommandResource):
@@ -88,6 +89,7 @@ class SonarrAdapter:
         series = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.LIST_SERIES,
             "List",
             "series",
             self._series_api.list_series,
@@ -108,6 +110,7 @@ class SonarrAdapter:
         response = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.MEDIA_SETTINGS,
             "Read",
             "media-management settings",
             self._media_management_api.get_media_management_config,
@@ -122,6 +125,7 @@ class SonarrAdapter:
         response = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.START_ANALYSIS,
             "Start",
             "media analysis",
             lambda: self._command_api.create_command(
@@ -138,6 +142,7 @@ class SonarrAdapter:
         response = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.COMMAND_STATUS,
             "Read",
             "command status",
             lambda: self._command_api.get_command_by_id(command_id),
@@ -162,6 +167,7 @@ class SonarrAdapter:
         response = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.FILE_PREVIEW,
             "Preview",
             f"file rename for {item.title}",
             lambda: self._rename_api.list_rename(series_id=item.id),
@@ -203,6 +209,7 @@ class SonarrAdapter:
         response = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.START_FILE_RENAME,
             "Start",
             "file rename",
             lambda: self._command_api.create_command(
@@ -220,6 +227,7 @@ class SonarrAdapter:
         response = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.ROOT_FOLDERS,
             "List",
             "root folders",
             self._root_folder_api.list_root_folder,
@@ -254,6 +262,7 @@ class SonarrAdapter:
         payload = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.SERIES_FOLDER,
             "Resolve",
             f"folder for {item.title}",
             get_folder_payload,
@@ -283,6 +292,7 @@ class SonarrAdapter:
         payload = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.LIST_COMMANDS,
             "List",
             "folder move commands",
             get_command_payload,
@@ -295,6 +305,7 @@ class SonarrAdapter:
         translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.MOVE_SERIES,
             "Move",
             "series folders",
             lambda: self._series_editor_api.put_series_editor(
@@ -317,6 +328,7 @@ class SonarrAdapter:
         response = translate_api_error(
             "Sonarr",
             ApiException,
+            ArrOperation.START_FOLDER_RESCAN,
             "Start",
             "folder rescan",
             lambda: self._command_api.create_command(

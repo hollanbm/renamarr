@@ -6,11 +6,11 @@ import pytest
 import urllib3
 from opentelemetry.instrumentation.urllib3 import URLLib3Instrumentor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import StatusCode
+from opentelemetry.trace import SpanKind, StatusCode
 from pytest_mock import MockerFixture
 
 from renamarr.telemetry.configuration import TelemetrySettings, telemetry
-from renamarr.telemetry.http import arr_api_call, arr_destination
+from renamarr.telemetry.http import ArrOperation, arr_api_call, arr_destination
 
 
 @pytest.fixture
@@ -20,6 +20,15 @@ def sink(mocker: MockerFixture) -> InMemorySpanExporter:
         "renamarr.telemetry.configuration.OTLPSpanExporter", return_value=exporter
     )
     return exporter
+
+
+def test_unscoped_client_spans_are_discarded(sink: InMemorySpanExporter) -> None:
+    with (
+        telemetry(TelemetrySettings(traces=True)) as tracer,
+        tracer.start_as_current_span("unrelated", kind=SpanKind.CLIENT),
+    ):
+        pass
+    assert not sink.get_finished_spans()
 
 
 def test_external_instrumentation_remains_owned_by_caller(
@@ -48,7 +57,7 @@ def test_transport_errors_are_sanitized_and_respect_sampling(
         telemetry(TelemetrySettings(traces=True)) as tracer,
         tracer.start_as_current_span("scan"),
         arr_destination.set("http://arr.test:80"),
-        arr_api_call.set(True),
+        arr_api_call.set(ArrOperation.FILE_PREVIEW),
         urllib3.PoolManager() as client,
         pytest.raises(RuntimeError, match="private"),
     ):
@@ -82,7 +91,7 @@ def test_only_active_arr_requests_propagate_across_concurrent_scans(
         ):
             barrier.wait(timeout=5)
             client.request("GET", base + "/outside")
-            with arr_api_call.set(True):
+            with arr_api_call.set(ArrOperation.FILE_PREVIEW):
                 client.request("GET", base + "/inside")
                 client.request("GET", other + "/unrelated")
                 with arr_destination.set("http://arr.test:invalid"):
@@ -101,7 +110,9 @@ def test_only_active_arr_requests_propagate_across_concurrent_scans(
     assert len(spans) == 4
     roots = {s.context.span_id for s in spans if s.context and s.parent is None}
     assert len(roots) == 2
-    assert {s.parent.span_id for s in spans if s.parent and s.name == "GET"} == roots
+    assert {
+        s.parent.span_id for s in spans if s.parent and s.name == "GET /api/v3/rename"
+    } == roots
     assert send.call_count == 8
     for call in send.call_args_list:
         assert ("traceparent" in call.kwargs["headers"]) == call.args[2].endswith(
