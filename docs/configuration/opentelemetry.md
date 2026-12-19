@@ -139,7 +139,9 @@ Compact traces include these fields on slow or failed requests for a single item
 
 OTLP logs omit media titles and paths. They include operational messages, the configured instance name, service, phase, and numeric counters such as `renamarr.items_found`, `renamarr.failure_count`, and `renamarr.file_renames.success`. Root spans carry the same run totals. Renamarr excludes item IDs, batch descriptions, raw exception details, and tracebacks from both signals. Local logs can contain those troubleshooting details.
 
-Renamarr excludes HTTP URLs, addresses, headers, bodies, and exception messages from exported client spans. It leaves any existing external urllib3 instrumentation in place. If you run a separate instrumentation agent, review that agent's capture and export settings independently.
+Item and HTTP spans include the configured Sonarr or Radarr host in `server.address`. For example, `https://arr.example.org:8989/sonarr` produces `arr.example.org`. If you configure an IP address, that address appears in the field. Renamarr keeps the host out of OTLP logs and span names.
+
+Renamarr excludes raw HTTP URLs, ports, credentials, headers, bodies, and exception messages from exported client spans. It leaves any existing external urllib3 instrumentation in place. If you run a separate instrumentation agent, review that agent's capture and export settings independently.
 
 Choose non-sensitive instance names and resource attributes. The SDK sends configured resource attributes to the collector. OTLP headers authenticate requests and are not log attributes.
 
