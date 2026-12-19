@@ -12,6 +12,7 @@ dependencies = [
   "sonarr",
   "pydantic>=2,<3",
   "radarr>=1.2.1",
+  "structlog>=26.1,<27",
 ]
 
 [dependency-groups]
