@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import StringIO
 from threading import Thread
+from uuid import uuid4
 
 import pytest
 import schedule
@@ -50,7 +51,7 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("X-Test", "private")
+            self.send_header("X-Test", "private header")
             self.end_headers()
             self.wfile.write(body)
 
@@ -199,23 +200,30 @@ def test_rejected_export_preserves_configuration_exit(
 
 
 @pytest.mark.parametrize(
-    ("detail", "disabled"),
+    ("detail", "disabled", "exclude"),
     [
-        ("compact", ""),
-        ("full", ""),
-        ("full", "renamarr_items,renamarr_polling"),
-        ("full", "urllib3"),
+        ("compact", "", ""),
+        ("full", "", ""),
+        ("full", "renamarr_items,renamarr_polling", ""),
+        ("full", "urllib3", ""),
+        (
+            "full",
+            "",
+            "titles,paths,ids,host,query,errors,instance,commands,batches,http",
+        ),
     ],
 )
 def test_generated_arr_clients_export_only_safe_http_spans(
     receiver: dict[str, list[bytes]],
     detail: str,
     disabled: str,
+    exclude: str,
     mocker: MockerFixture,
     restore_default_logger: None,
 ) -> None:
     os.environ.update(
         RENAMARR_TRACE_DETAIL=detail,
+        RENAMARR_TRACE_EXCLUDE=exclude,
         OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=disabled,
         OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_REQUEST=".*",
         OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_RESPONSE=".*",
@@ -223,7 +231,9 @@ def test_generated_arr_clients_export_only_safe_http_spans(
     config = configparser.get_config(
         CONFIG_SCHEMA, config_dir="tests/fixtures", file_name="disabled.yml"
     )
+    synthetic_key = uuid4().hex
     for instance in (config.sonarr[0], config.radarr[0]):
+        instance.api_key = synthetic_key
         instance.url = (
             f"{os.environ['OTEL_EXPORTER_OTLP_ENDPOINT']}/private/{instance.name}"
         )
@@ -240,7 +250,13 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         body for route in ("/v1/logs", "/v1/traces") for body in receiver[route]
     ]
     assert all(
-        b"private" not in body and b"127.0.0.1:" not in body for body in exported
+        synthetic_key.encode() not in body
+        and b"private header" not in body
+        and b"private error" not in body
+        and b"127.0.0.1:" not in body
+        and b"RescanMovie" not in body
+        and b"RescanSeries" not in body
+        for body in exported
     )
     assert all(
         b"Sample Title" not in body
@@ -262,6 +278,40 @@ def test_generated_arr_clients_export_only_safe_http_spans(
     }
     assert len(requests) == 10
     clients = [s for s in spans.values() if s.kind == s.SPAN_KIND_CLIENT]
+    if exclude:
+        assert len(clients) == 10
+        assert any(span.name == "renamarr.item" for span in spans.values())
+        for span in spans.values():
+            fields = {a.key for a in span.attributes}
+            assert fields.isdisjoint(
+                {
+                    "server.address",
+                    "server.port",
+                    "renamarr.instance",
+                    "error.type",
+                    "exception.message",
+                    "renamarr.command",
+                    "renamarr.command.id",
+                    "renamarr.poll_attempts",
+                    "renamarr.media.title",
+                    "renamarr.media.path",
+                    "renamarr.media.id",
+                    "url.path",
+                    "url.query",
+                    "url.scheme",
+                    "user_agent.original",
+                    "http.response.body.size",
+                }
+            )
+        assert all(
+            b"Sample Title" not in body
+            and b"/media/sample" not in body
+            and b"127.0.0.1" not in body
+            and b"movieId=91824" not in body
+            and b"seriesId=91824" not in body
+            for body in receiver["/v1/traces"]
+        )
+        return
     for span in spans.values():
         addresses = [
             a.value.string_value for a in span.attributes if a.key == "server.address"
@@ -335,6 +385,21 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         assert fields["renamarr.service"].string_value == service
         assert fields["renamarr.instance"].string_value == service
         assert fields["url.template"].string_value == template
+        assert fields["url.scheme"].string_value == "http"
+        assert fields["url.path"].string_value == path.partition("?")[0]
+        assert fields["server.port"].int_value == int(
+            os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"].split(":")[-1]
+        )
+        assert fields["network.protocol.version"].string_value
+        assert fields["http.response.body.size"].int_value > 0
+        assert (
+            fields["http.response.header.content_type"].string_value
+            == "application/json"
+        )
+        if method == "POST":
+            assert fields["http.request.body.size"].int_value > 0
+        if "/rename" in path:
+            assert fields["url.query"].string_value == path.partition("?")[2]
         assert (
             fields["renamarr.operation"].string_value
             == {
@@ -348,6 +413,17 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         )
         assert fields.keys() <= {
             "server.address",
+            "server.port",
+            "url.scheme",
+            "url.path",
+            "url.query",
+            "http.request.body.size",
+            "http.response.body.size",
+            "http.request.header.content_type",
+            "http.response.header.content_type",
+            "network.protocol.version",
+            "user_agent.original",
+            "exception.message",
             "renamarr.service",
             "renamarr.instance",
             "url.template",
@@ -368,6 +444,7 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         assert code.int_value == (400 if failed else 200)
         if failed:
             assert fields["error.type"].string_value == "400"
+            assert fields["exception.message"].string_value == "Bad Request"
         if path.endswith("/731") and not disabled:
             assert fields["renamarr.command.id"].int_value == 731
             assert parent.name == "renamarr.command.wait"

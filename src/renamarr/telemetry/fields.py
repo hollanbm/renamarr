@@ -28,7 +28,12 @@ _GROUPS = {
         "renamarr.batch.item_count",
         "renamarr.batch.file_count",
     },
-    "commands": {"renamarr.command", "renamarr.command.id", "renamarr.poll_attempts"},
+    "commands": {
+        "renamarr.command",
+        "renamarr.command.id",
+        "renamarr.poll_attempts",
+        "url.path",
+    },
     "query": {"url.query"},
     "http": {
         "url.scheme",

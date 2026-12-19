@@ -3,13 +3,14 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from opentelemetry.instrumentation.urllib3 import URLLib3Instrumentor
+from opentelemetry.instrumentation.urllib3 import RequestInfo, URLLib3Instrumentor
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from structlog.contextvars import get_contextvars
+from urllib3 import HTTPConnectionPool, HTTPResponse
 
 from renamarr.telemetry.fields import operation_attributes, redact
 
@@ -44,6 +45,17 @@ _HTTP_FIELDS = {
     "http.request.method",
     "http.status_code",
     "http.response.status_code",
+    "server.port",
+    "url.scheme",
+    "url.path",
+    "url.query",
+    "network.protocol.version",
+    "http.request.body.size",
+    "http.response.body.size",
+    "http.request.header.content_type",
+    "http.response.header.content_type",
+    "user_agent.original",
+    "exception.message",
 }
 
 
@@ -69,9 +81,53 @@ def _filtered_url(url: str) -> str:
     default_port = {"http": 80, "https": 443}.get(destination.scheme)
     suffix = f":{port}" if port and port != default_port else ""
     origin = f"{destination.scheme}://{destination.hostname}{suffix}"
-    if url.startswith(f"{origin}{destination.path.rstrip('/')}/"):
-        return "http://arr.invalid/"
-    return "excluded"
+    if not url.startswith(f"{origin}{destination.path.rstrip('/')}/"):
+        return "excluded"
+    path, _, query = url.removeprefix(origin).partition("?")
+    params = [
+        (redact(name), redact(value))
+        for name, value in parse_qsl(query, keep_blank_values=True)
+        if name.lower().replace("-", "").replace("_", "") not in {"apikey", "xapikey"}
+    ]
+    # The instrumentor passes this URL to the request hook before trace propagation.
+    return f"http://arr.invalid{redact(path)}?{urlencode(params)}"
+
+
+def _request_metadata(
+    span: Span, pool: HTTPConnectionPool, request: RequestInfo
+) -> None:
+    url = urlsplit(request.url)
+    span.set_attribute("url.scheme", pool.scheme)
+    span.set_attribute("url.path", url.path)
+    if url.query:
+        span.set_attribute("url.query", url.query)
+    span.set_attribute(
+        "server.port", pool.port or (443 if pool.scheme == "https" else 80)
+    )
+    headers = request.headers or {}
+    if agent := headers.get("User-Agent"):
+        span.set_attribute("user_agent.original", redact(agent))
+    if content_type := headers.get("Content-Type"):
+        span.set_attribute("http.request.header.content_type", redact(content_type))
+    body = request.body
+    if isinstance(body, str):
+        body = body.encode()
+    if isinstance(body, bytes):
+        span.set_attribute("http.request.body.size", len(body))
+
+
+def _response_metadata(
+    span: Span, _: HTTPConnectionPool, response: HTTPResponse
+) -> None:
+    if response.version:
+        major, minor = divmod(response.version, 10)
+        span.set_attribute("network.protocol.version", f"{major}.{minor}")
+    if content_type := response.headers.get("Content-Type"):
+        span.set_attribute("http.response.header.content_type", redact(content_type))
+    if size := response.headers.get("Content-Length"):
+        span.set_attribute("http.response.body.size", int(size))
+    if response.status >= 400 and response.reason:
+        span.set_attribute("exception.message", redact(response.reason))
 
 
 @contextmanager
@@ -84,6 +140,8 @@ def instrument_arr_http(provider: TracerProvider) -> Generator[None]:
     instrumentor.instrument(
         tracer_provider=provider,
         url_filter=_filtered_url,
+        request_hook=_request_metadata,
+        response_hook=_response_metadata,
         excluded_urls="^excluded$",
         captured_request_headers=[],
         captured_response_headers=[],

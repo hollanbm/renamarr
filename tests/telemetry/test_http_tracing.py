@@ -112,7 +112,10 @@ def test_transport_errors_are_sanitized_and_respect_sampling(
         urllib3.PoolManager() as client,
         pytest.raises(RuntimeError, match="private"),
     ):
-        client.request("GET", "http://arr.test/private?key=private")
+        client.request(
+            "GET",
+            "http://arr.test/api/v3/rename?apiKey=private&X-Api-Key=private&api_key=private&movieId=7&movieId=8",
+        )
     assert not URLLib3Instrumentor().is_instrumented_by_opentelemetry
     if not sampled:
         assert not sink.get_finished_spans()
@@ -122,6 +125,7 @@ def test_transport_errors_are_sanitized_and_respect_sampling(
     assert request.status.status_code == StatusCode.ERROR
     assert request.attributes and request.attributes["error.type"] == "transport_error"
     assert request.attributes["server.address"] == "arr.test"
+    assert request.attributes["url.query"] == "movieId=7&movieId=8"
     assert not request.events and not request.status.description
     assert "private" not in str(request.attributes)
 
