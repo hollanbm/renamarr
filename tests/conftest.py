@@ -1,35 +1,29 @@
+import logging
 from collections.abc import Iterator
-from sys import stderr
-from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
-from pytest_mock import MockerFixture
+import structlog
+from structlog.contextvars import merge_contextvars
+from structlog.testing import capture_logs
+from structlog.typing import EventDict
 
 
 @pytest.fixture
-def mock_loguru_error(mocker) -> None:
-    return mocker.patch.object(logger, "error")
-
-
-@pytest.fixture
-def mock_loguru_debug(mocker: MockerFixture) -> MagicMock:
-    return mocker.patch.object(logger, "debug")
-
-
-@pytest.fixture
-def mock_loguru_info(mocker: MockerFixture) -> MagicMock:
-    return mocker.patch.object(logger, "info")
-
-
-@pytest.fixture
-def mock_loguru_warning(mocker: MockerFixture) -> MagicMock:
-    return mocker.patch.object(logger, "warning")
+def events() -> Iterator[list[EventDict]]:
+    with capture_logs(processors=[merge_contextvars]) as captured:
+        yield captured
 
 
 @pytest.fixture
 def restore_default_logger() -> Iterator[None]:
+    logger = logging.getLogger("renamarr")
+    level, propagate = logger.level, logger.propagate
+    logger_class = logging.getLoggerClass()
     yield
-    logger.remove()
-    logger.configure(extra={}, patcher=None)
-    logger.add(stderr)
+    for handler in logger.handlers[:]:
+        logger.removeHandler(handler)
+        handler.close()
+    logger.setLevel(level)
+    logger.propagate = propagate
+    logging.setLoggerClass(logger_class)
+    structlog.reset_defaults()

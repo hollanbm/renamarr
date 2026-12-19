@@ -1,7 +1,6 @@
-from unittest.mock import MagicMock
-
 import pytest
 from schema import Schema, SchemaError
+from structlog.typing import EventDict
 
 from config_schema import CONFIG_SCHEMA
 from interval import Interval
@@ -308,7 +307,7 @@ def test_disabled_schedule_accepts_zero_interval(service: str) -> None:
 @pytest.mark.parametrize("service", ["sonarr", "radarr"])
 @pytest.mark.parametrize("hourly_job", [True, False])
 def test_deprecated_hourly_job_sets_schedule_enabled_without_parse_warning(
-    service: str, hourly_job: bool, mock_loguru_warning: MagicMock
+    service: str, hourly_job: bool, events: list[EventDict]
 ) -> None:
     instance_config: dict[str, object] = minimal_instance_config() | {
         "renamarr": {"hourly_job": hourly_job}
@@ -318,7 +317,7 @@ def test_deprecated_hourly_job_sets_schedule_enabled_without_parse_warning(
 
     assert _renamarr_config(validated, service)["hourly_job"] is hourly_job
     assert _schedule_config(validated, service)["enabled"] is hourly_job
-    mock_loguru_warning.assert_not_called()
+    assert not any(event["log_level"] == "warning" for event in events)
 
 
 @pytest.mark.parametrize("service", ["sonarr", "radarr"])

@@ -1,22 +1,20 @@
-import json
+import logging
 import os
-import re
-import traceback
-from datetime import UTC
 from enum import StrEnum
+from logging.handlers import TimedRotatingFileHandler
+from pathlib import Path
 from sys import stdout
-from typing import TYPE_CHECKING
 
-from loguru import logger
+import structlog
+from structlog import processors, stdlib
+from structlog.dev import ConsoleRenderer
+from structlog.typing import Processor
 
-from renamarr.models.scan import ScanResult
-
-if TYPE_CHECKING:
-    from loguru import FormatFunction, Record
+logger = stdlib.get_logger("renamarr")
 
 
 class LogFormat(StrEnum):
-    """Supported output formats for a logging sink."""
+    """Supported output formats for a logging handler."""
 
     PLAINTEXT = "plaintext"
     JSON = "json"
@@ -35,162 +33,119 @@ def _read_format(variable: str, default: LogFormat) -> LogFormat:
         raise SystemExit(f"{variable} must be one of {', '.join(LogFormat)}") from None
 
 
-def _logfmt_value(value: str | int) -> str:
-    """Encode a logfmt value, quoting and escaping strings when needed."""
-    if isinstance(value, int) or re.fullmatch(r'[^\s="\\\x00-\x1f\x7f]+', value):
-        return str(value)
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _structured_fields(record: Record, *, debug: bool) -> dict[str, str | int]:
-    """Build the fields shared by JSON and logfmt records.
-
-    Include source location in debug mode and scan totals on summary records.
-    """
-    timestamp = record["time"].astimezone(UTC).isoformat(timespec="milliseconds")
-    fields: dict[str, str | int] = {
-        "timestamp": timestamp.replace("+00:00", "Z"),
-        "level": record["level"].name,
-    }
-    extra = record["extra"]
-    for key in ("service", "instance", "item"):
-        if value := extra.get(key):
-            fields[key] = value
-    if debug:
-        fields.update(
-            module=record["module"], function=record["function"], line=record["line"]
+def _formatter(output: LogFormat, *, colors: bool) -> stdlib.ProcessorFormatter:
+    """Render each handler's copy of the event independently."""
+    renderer: Processor
+    if output == LogFormat.JSON:
+        renderer = processors.JSONRenderer(ensure_ascii=False)
+    elif output == LogFormat.LOGFMT:
+        renderer = processors.LogfmtRenderer()
+    else:
+        renderer = ConsoleRenderer(
+            colors=colors, exception_formatter=structlog.dev.plain_traceback
         )
-    fields["message"] = record["message"]
-    if error := record["exception"]:
-        fields.update(
-            exception_type=type(error.value).__name__,
-            exception=str(error.value),
-            traceback="".join(traceback.format_tb(error.traceback)),
-        )
-    result = extra.get("scan_result")
-    if isinstance(result, ScanResult):
-        fields.update(
-            items_found=result.items_found, failure_count=len(result.failures)
-        )
-        for phase, summary in (
-            ("analysis", result.analysis),
-            ("file_renames", result.file_renames),
-            ("folder_renames", result.folder_renames),
-        ):
-            fields[f"{phase}_success"] = summary.success
-            fields[f"{phase}_failed"] = summary.failed
-            fields[f"{phase}_skipped"] = summary.skipped
-    return fields
+    return stdlib.ProcessorFormatter(
+        processors=[
+            stdlib.ProcessorFormatter.remove_processors_meta,
+            processors.format_exc_info,
+            renderer,
+        ]
+    )
 
 
 class LoggingConfigurator:
-    """Configure Renamarr's Loguru sinks."""
-
-    _LOG_FORMAT = (
-        "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | "
-        "<level>{level}</level> | "
-        "{extra[instance]} | "
-        "{extra[item_context]}"
-        "<level>{message}</level>"
-    )
-    _DEBUG_LOG_FORMAT = (
-        "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | "
-        "<level>{level}</level> | "
-        "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> | "
-        "{extra[instance]} | "
-        "{extra[item_context]}"
-        "<level>{message}</level>"
-    )
+    """Configure Renamarr's stdout and per-instance file handlers."""
 
     def __init__(self) -> None:
-        """Read the log level and sink formats from the environment.
-
-        File logging inherits the stdout format unless LOG_FILE_FORMAT is set.
-        """
-        self._log_level = os.getenv("LOG_LEVEL", "INFO").upper()
+        """Validate logging settings before starting any jobs."""
+        self._logger = logging.getLogger("renamarr")
+        self._level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+        levels = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+        if self._level not in levels:
+            raise SystemExit(f"LOG_LEVEL must be one of {', '.join(levels)}")
         self._stdout_format = _read_format("LOG_FORMAT", LogFormat.PLAINTEXT)
         self._file_format = _read_format("LOG_FILE_FORMAT", self._stdout_format)
-
-    def _formatter(self, output: LogFormat) -> str | FormatFunction:
-        """Return a plaintext template or a structured formatter for the sink."""
-        debug = self._log_level == "DEBUG"
-        if output == LogFormat.PLAINTEXT:
-            return self._DEBUG_LOG_FORMAT if debug else self._LOG_FORMAT
-
-        def format_record(record: Record) -> str:
-            """Store the payload separately so Loguru treats its braces literally."""
-            fields = _structured_fields(record, debug=debug)
-            if output == LogFormat.JSON:
-                payload = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
-            else:
-                payload = " ".join(
-                    f"{key}={_logfmt_value(value)}" for key, value in fields.items()
-                )
-            record["extra"]["payload"] = payload
-            return "{extra[payload]}\n"
-
-        return format_record
+        try:
+            self._backup_count = int(os.getenv("LOG_BACKUP_COUNT", "7"))
+            if self._backup_count < 1:
+                raise ValueError
+        except ValueError:
+            raise SystemExit("LOG_BACKUP_COUNT must be a positive integer") from None
 
     def configure_stdout(self) -> None:
-        """Replace all existing Loguru sinks with the configured stdout sink."""
-        self._configure_records()
-        logger.remove()
-        logger.add(
-            stdout,
-            format=self._formatter(self._stdout_format),
-            level=self._log_level,
-            colorize=self._stdout_format == LogFormat.PLAINTEXT,
+        """Reset Renamarr handlers and configure the shared event processors."""
+        shared: list[Processor] = [
+            stdlib.filter_by_level,
+            structlog.contextvars.merge_contextvars,
+            stdlib.add_log_level,
+            processors.TimeStamper(fmt="iso", utc=True),
+        ]
+        if self._level == "DEBUG":
+            shared.append(
+                processors.CallsiteParameterAdder(
+                    {
+                        processors.CallsiteParameter.MODULE,
+                        processors.CallsiteParameter.FUNC_NAME,
+                        processors.CallsiteParameter.LINENO,
+                    }
+                )
+            )
+        structlog.configure(
+            processors=[*shared, stdlib.ProcessorFormatter.wrap_for_formatter],
+            logger_factory=stdlib.LoggerFactory(),
+            wrapper_class=stdlib.BoundLogger,
         )
+        for handler in self._logger.handlers[:]:
+            self._logger.removeHandler(handler)
+            handler.close()
+        self._logger.setLevel(self._level)
+        self._logger.propagate = False
+        stream = logging.StreamHandler(stdout)
+        stream.setFormatter(_formatter(self._stdout_format, colors=True))
+        self._logger.addHandler(stream)
+
+        if "LOG_ROTATION" in os.environ or "LOG_RETENTION" in os.environ:
+            logger.warning(
+                "LOG_ROTATION and LOG_RETENTION are ignored. Logs rotate at midnight UTC. "
+                "Set LOG_BACKUP_COUNT to control the number of backups."
+            )
 
     def configure_instance_file(self, service: str, instance_name: str) -> bool:
-        """Configure a file sink for one service instance.
-
-        Args:
-            service: Service that owns the instance.
-            instance_name: Instance whose records should be written to the sink.
+        """Add a rotating file handler for one service instance.
 
         Returns:
-            Whether the file sink was configured successfully.
+            False if the log directory or file could not be opened.
         """
-        self._configure_records()
-        log_dir = os.getenv("LOG_DIR", "/logs")
-        log_path = os.path.join(log_dir, service, f"{instance_name}.log")
+        path = Path(os.getenv("LOG_DIR", "/logs")) / service / f"{instance_name}.log"
 
-        def matches_instance(record: Record) -> bool:
-            """Accept only records from this service and instance."""
+        def matches_instance(record: logging.LogRecord) -> bool:
+            """Match the event dictionary before the handler renders it."""
             return (
-                record["extra"].get("service") == service
-                and record["extra"].get("instance") == instance_name
+                isinstance(record.msg, dict)
+                and record.msg.get("service") == service
+                and record.msg.get("instance") == instance_name
             )
 
         try:
-            logger.add(
-                log_path,
-                format=self._formatter(self._file_format),
-                level=self._log_level,
-                colorize=False,
-                rotation=os.getenv("LOG_ROTATION", "00:00"),
-                retention=os.getenv("LOG_RETENTION", "7 days"),
-                filter=matches_instance,
+            path.parent.mkdir(parents=True, exist_ok=True)
+            handler = TimedRotatingFileHandler(
+                path,
+                when="midnight",
+                backupCount=self._backup_count,
+                encoding="utf-8",
+                utc=True,
             )
         except OSError as exc:
-            with logger.contextualize(service=service, instance=instance_name):
-                logger.warning(
-                    f"Unable to write logs to {log_path!r}; continuing with stdout logging only."
-                )
-                logger.warning(exc)
+            logger.warning(
+                "Unable to write logs, continuing with stdout logging only",
+                service=service,
+                instance=instance_name,
+                path=str(path),
+                error=str(exc),
+            )
             return False
+
+        handler.addFilter(matches_instance)
+        handler.setFormatter(_formatter(self._file_format, colors=False))
+        self._logger.addHandler(handler)
         return True
-
-    def _configure_records(self) -> None:
-        """Set default context fields and register the plaintext item formatter."""
-        logger.configure(
-            extra={"instance": "", "item": ""},
-            patcher=self._set_item_context,
-        )
-
-    @staticmethod
-    def _set_item_context(record: Record) -> None:
-        """Add the plaintext item column and separator only when an item is set."""
-        item = record["extra"].get("item")
-        record["extra"]["item_context"] = f"{item} | " if item else ""

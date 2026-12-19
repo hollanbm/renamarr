@@ -5,13 +5,16 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import NoReturn
 
-from loguru import logger
+from structlog.contextvars import bound_contextvars
+from structlog.stdlib import get_logger
 
 from renamarr.exceptions import ArrOperationError
 from renamarr.models.command import CommandPollingSettings
 from renamarr.models.media import FileRenameCandidate, FolderRenameBatch, MediaItem
 from renamarr.models.scan import ScanFailure, ScanPhase, ScanResult, WorkSummary
 from renamarr.protocols import ArrAdapter
+
+logger = get_logger("renamarr.scan")
 
 _DEFAULT_COMMAND_POLLING = CommandPollingSettings()
 
@@ -41,7 +44,7 @@ class Renamarr:
 
     def scan(self) -> ScanResult:
         """Run a scan and return its structured outcome."""
-        with logger.contextualize(instance=self.name):
+        with bound_contextvars(instance=self.name):
             logger.info("Starting Renamarr")
             failures: list[ScanFailure] = []
             analysis_outcome, analysis_error = self._analyze_media()
@@ -127,7 +130,7 @@ class Renamarr:
         candidates: list[FileRenameCandidate] = []
 
         for item in items:
-            with logger.contextualize(item=item.title):
+            with bound_contextvars(item=item.title):
                 try:
                     candidate = self.adapter.get_file_rename_candidate(item)
                 except ArrOperationError as error:
@@ -220,7 +223,7 @@ class Renamarr:
 
         grouped_items: dict[str, list[MediaItem]] = {}
         for item in items:
-            with logger.contextualize(item=item.title):
+            with bound_contextvars(item=item.title):
                 root_folder = self._find_root_folder(item, root_folders)
                 if root_folder is None:
                     outcomes[item.id] = _WorkOutcome.FAILED
@@ -362,21 +365,25 @@ class Renamarr:
             folder_renames=folder_renames,
             failures=tuple(failures),
         )
-        logger.debug(
-            f"Items found: {items_found} | analysis: [ success={analysis.success}, "
-            f"failed={analysis.failed}, skipped={analysis.skipped} ]"
-        )
-        summary = (
-            f"file renames: [ success={file_renames.success}, "
-            f"failed={file_renames.failed}, skipped={file_renames.skipped} ] | "
-            f"folder renames: [ success={folder_renames.success}, "
-            f"failed={folder_renames.failed}, skipped={folder_renames.skipped} ]"
-        )
-        with logger.contextualize(scan_result=result):
-            if result.successful:
-                logger.info(f"Finished Renamarr successfully | {summary}")
-            else:
-                logger.error(
-                    f"Finished Renamarr with {len(result.failures)} failures | {summary}"
-                )
+        analysis_fields = {
+            "items_found": items_found,
+            "analysis_success": analysis.success,
+            "analysis_failed": analysis.failed,
+            "analysis_skipped": analysis.skipped,
+        }
+        logger.debug("Media analysis results", **analysis_fields)
+        summary = {
+            **analysis_fields,
+            "failure_count": len(result.failures),
+            "file_renames_success": file_renames.success,
+            "file_renames_failed": file_renames.failed,
+            "file_renames_skipped": file_renames.skipped,
+            "folder_renames_success": folder_renames.success,
+            "folder_renames_failed": folder_renames.failed,
+            "folder_renames_skipped": folder_renames.skipped,
+        }
+        if result.successful:
+            logger.info("Finished Renamarr successfully", **summary)
+        else:
+            logger.error("Finished Renamarr with failures", **summary)
         return result
