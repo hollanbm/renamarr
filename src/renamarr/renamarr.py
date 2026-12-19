@@ -5,6 +5,7 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import NoReturn
 
+from opentelemetry.trace import NoOpTracer, Tracer
 from structlog.contextvars import bound_contextvars
 from structlog.stdlib import get_logger
 
@@ -13,10 +14,12 @@ from renamarr.models.command import CommandPollingSettings
 from renamarr.models.media import FileRenameCandidate, FolderRenameBatch, MediaItem
 from renamarr.models.scan import ScanFailure, ScanPhase, ScanResult, WorkSummary
 from renamarr.protocols import ArrAdapter
+from renamarr.telemetry.tracing import phase_span, record_work, set_outcome
 
 logger = get_logger("renamarr.scan")
 
 _DEFAULT_COMMAND_POLLING = CommandPollingSettings()
+_NOOP_TRACER = NoOpTracer()
 
 
 class _WorkOutcome(StrEnum):
@@ -35,24 +38,34 @@ class Renamarr:
         analyze_files: bool = False,
         rename_folders: bool = False,
         command_polling: CommandPollingSettings = _DEFAULT_COMMAND_POLLING,
+        *,
+        tracer: Tracer = _NOOP_TRACER,
     ) -> None:
         self.name = name
         self.adapter = adapter
         self.analyze_files = analyze_files
         self.rename_folders = rename_folders
         self.command_polling = command_polling
+        self._tracer = tracer
 
     def scan(self) -> ScanResult:
         """Run a scan and return its structured outcome."""
         with bound_contextvars(instance=self.name):
             logger.info("Starting Renamarr")
             failures: list[ScanFailure] = []
-            analysis_outcome, analysis_error = self._analyze_media()
+            with phase_span(self._tracer, ScanPhase.ANALYSIS) as span:
+                analysis_outcome, analysis_error = self._analyze_media()
+                set_outcome(span, analysis_outcome.value)
 
             try:
-                items = sorted(
-                    self.adapter.list_media_items(), key=lambda item: item.title
-                )
+                with phase_span(self._tracer, ScanPhase.DISCOVERY) as span:
+                    items = sorted(
+                        self.adapter.list_media_items(), key=lambda item: item.title
+                    )
+                    span.set_attribute("renamarr.items_found", len(items))
+                    if not items:
+                        raise ArrOperationError("Media library is empty")
+                    set_outcome(span, "success")
             except ArrOperationError as error:
                 analysis = self._summarize_analysis(
                     analysis_outcome, analysis_error, (), failures
@@ -62,29 +75,21 @@ class Renamarr:
                     0, analysis, WorkSummary(), WorkSummary(), failures
                 )
 
-            if not items:
-                analysis = self._summarize_analysis(
-                    analysis_outcome, analysis_error, (), failures
-                )
-                self._record_failure(
-                    failures,
-                    ScanPhase.DISCOVERY,
-                    (),
-                    ArrOperationError("Media library is empty"),
-                )
-                return self._finish_scan(
-                    0, analysis, WorkSummary(), WorkSummary(), failures
-                )
-
             analysis = self._summarize_analysis(
                 analysis_outcome, analysis_error, items, failures
             )
-            file_renames = self._rename_files(items, failures)
-            if file_renames.failed > 0:
-                logger.warning("Skipping folder renames because file renames failed")
-                folder_renames = WorkSummary(skipped=len(items))
-            else:
-                folder_renames = self._rename_folders(items, failures)
+            with phase_span(self._tracer, ScanPhase.FILE_RENAMES) as span:
+                file_renames = self._rename_files(items, failures)
+                record_work(span, ScanPhase.FILE_RENAMES, file_renames)
+            with phase_span(self._tracer, ScanPhase.FOLDER_RENAMES) as span:
+                if file_renames.failed > 0:
+                    logger.warning(
+                        "Skipping folder renames because file renames failed"
+                    )
+                    folder_renames = WorkSummary(skipped=len(items))
+                else:
+                    folder_renames = self._rename_folders(items, failures)
+                record_work(span, ScanPhase.FOLDER_RENAMES, folder_renames)
             return self._finish_scan(
                 len(items), analysis, file_renames, folder_renames, failures
             )
@@ -370,23 +375,12 @@ class Renamarr:
             folder_renames=folder_renames,
             failures=tuple(failures),
         )
-        analysis_fields = {
-            "items_found": items_found,
-            "analysis_success": analysis.success,
-            "analysis_failed": analysis.failed,
-            "analysis_skipped": analysis.skipped,
-        }
-        logger.debug("Media analysis results", **analysis_fields)
-        summary = {
-            **analysis_fields,
-            "failure_count": len(result.failures),
-            "file_renames_success": file_renames.success,
-            "file_renames_failed": file_renames.failed,
-            "file_renames_skipped": file_renames.skipped,
-            "folder_renames_success": folder_renames.success,
-            "folder_renames_failed": folder_renames.failed,
-            "folder_renames_skipped": folder_renames.skipped,
-        }
+        logger.debug(
+            "Media analysis results",
+            items_found=items_found,
+            **analysis.counters(ScanPhase.ANALYSIS),
+        )
+        summary = result.counters()
         if result.successful:
             logger.info("Finished Renamarr successfully", **summary)
         else:
