@@ -1,4 +1,4 @@
-ARG UV_VERSION=0.13.15
+ARG UV_VERSION=0.13.16
 ARG RUNTIME_IMAGE=dhi.io/debian-base:trixie
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION}-debian AS builder
