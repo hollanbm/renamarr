@@ -4,7 +4,7 @@
 
 Check Radarr's logs for filename collisions or file access errors. Radarr can report a completed command even if some files did not move. Renamarr [checks each item again](../features/file-renaming.md#how-success-is-measured) and leaves unresolved files intact for the next run.
 
-Look for messages such as `file ID [10200] still needs renaming` or `file IDs [10200, 10201] still need renaming`. These identify Radarr movie files or Sonarr episode files. Give multiple files for a movie distinct target names. If a target exists, resolve the duplicate or adjust the service's naming rules.
+In [local logs](../configuration/logging/output-formats.md#update-failure-alerts), look for `Arr operation failed` with `phase=file_renames`. The `error` field can include `file ID [10200] still needs renaming` or `file IDs [10200, 10201] still need renaming`. These identify Radarr movie files or Sonarr episode files. Give multiple files for a movie distinct target names. If a target exists, resolve the duplicate or adjust the service's naming rules.
 
 ## Folder renames were skipped
 
@@ -12,12 +12,16 @@ Check for file rename failures first. A failed file rename skips all folder work
 
 ## The container exits immediately or stays up unexpectedly
 
-Check that the configuration is mounted at `/config/config.yml`, that each instance has an [API key](../configuration/api-keys.md), and that you enabled the intended jobs. The process exits after startup jobs finish unless at least one job has a [recurring schedule](../configuration/scheduling.md).
+Check that the configuration is mounted at `/config/config.yml`, that each instance has an [API key](../configuration/api-keys/index.md), and that you enabled the intended jobs. The process exits after startup jobs finish unless at least one job has a [recurring schedule](../configuration/scheduling.md).
 
 ## Log rotation settings are ignored
 
-Remove `LOG_ROTATION` and `LOG_RETENTION` from the environment and recreate the container to clear the warning. Renamarr keeps seven backups per instance by default. Set `LOG_BACKUP_COUNT` only if you want a different number. See [file rotation](../configuration/logging.md#rotation) for details.
+Remove `LOG_ROTATION` and `LOG_RETENTION` from the environment and recreate the container to clear the warning. Renamarr keeps seven backups per instance by default. Set `LOG_BACKUP_COUNT` only if you want a different number. See [file rotation](../configuration/logging/file-logging.md#rotation) for details.
 
 ## No log files appear
 
 Check `docker compose logs renamarr` for warnings. Confirm that `log_to_file` is enabled and that the container user can write to the [log mount](docker.md#read-only-root-filesystem). For more detail set `LOG_LEVEL` to `DEBUG`.
+
+## No logs or traces appear in the collector
+
+Check the [OpenTelemetry endpoint and signal settings](../configuration/opentelemetry/index.md#troubleshooting). Renamarr continues scanning and writing local logs when the collector is unavailable.

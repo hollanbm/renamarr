@@ -61,7 +61,7 @@ def test_search_loads_its_own_index_and_opens_a_result(
 def test_mobile_menu_opens_an_installation_guide(page: Page, channel: str) -> None:
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(channel)
-    page.locator('header label[for="__drawer"]').click()
+    page.locator("header button, header label", has_text="Navigation").click()
     page.get_by_text("Getting started", exact=True).first.click()
     page.get_by_role("link", name="Install with Docker Compose", exact=True).click()
     expect(page).to_have_url(f"{channel}getting-started/installation/")

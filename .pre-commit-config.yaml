@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.17
+    rev: 0.14.0
     hooks:
       - id: uv-lock
         files: ^(pyproject\.toml|uv\.lock)
@@ -78,4 +78,10 @@ repos:
         entry: uv run --frozen --group test pytest
         language: system
         files: ^(src/|tests/|pyproject\.toml|uv\.lock)
+        pass_filenames: false
+      - id: docs-test
+        name: Test documentation
+        entry: mise run docs-test
+        language: system
+        files: ^(docs/|example/|overrides/|tests/docs/|zensical\.toml$|scripts/build-docs\.sh$)
         pass_filenames: false

@@ -33,6 +33,7 @@ from renamarr.models.media import (
     FolderRenameBatch,
     MediaItem,
 )
+from renamarr.telemetry.http import ArrOperation
 
 
 class _RadarrCommandResource(CommandResource):
@@ -71,6 +72,7 @@ class RadarrAdapter:
         movies = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.LIST_MOVIES,
             "List",
             "movies",
             self._movie_api.list_movie,
@@ -91,6 +93,7 @@ class RadarrAdapter:
         response = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.MEDIA_SETTINGS,
             "Read",
             "media-management settings",
             self._media_management_api.get_media_management_config,
@@ -105,6 +108,7 @@ class RadarrAdapter:
         response = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.START_ANALYSIS,
             "Start",
             "media analysis",
             lambda: self._command_api.create_command(
@@ -121,6 +125,7 @@ class RadarrAdapter:
         response = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.COMMAND_STATUS,
             "Read",
             "command status",
             lambda: self._command_api.get_command_by_id(command_id),
@@ -145,6 +150,7 @@ class RadarrAdapter:
         response = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.FILE_PREVIEW,
             "Preview",
             f"file rename for {item.title}",
             lambda: self._rename_api.list_rename(movie_id=[item.id]),
@@ -190,6 +196,7 @@ class RadarrAdapter:
         response = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.START_FILE_RENAME,
             "Start",
             "file rename",
             lambda: self._command_api.create_command(
@@ -206,6 +213,7 @@ class RadarrAdapter:
         response = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.ROOT_FOLDERS,
             "List",
             "root folders",
             self._root_folder_api.list_root_folder,
@@ -225,7 +233,7 @@ class RadarrAdapter:
                 id=item.id
             )
             try:
-                payload = response.read()
+                payload = response.data
             finally:
                 response.release_conn()
             if not 200 <= response.status <= 299:
@@ -238,6 +246,7 @@ class RadarrAdapter:
         payload = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.MOVIE_FOLDER,
             "Resolve",
             f"folder for {item.title}",
             get_folder_payload,
@@ -254,7 +263,7 @@ class RadarrAdapter:
         def get_command_payload() -> bytes:
             response = self._command_api.list_command_without_preload_content()
             try:
-                payload = response.read()
+                payload = response.data
             finally:
                 response.release_conn()
             if not 200 <= response.status <= 299:
@@ -267,6 +276,7 @@ class RadarrAdapter:
         payload = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.LIST_COMMANDS,
             "List",
             "folder move commands",
             get_command_payload,
@@ -279,6 +289,7 @@ class RadarrAdapter:
         translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.MOVE_MOVIES,
             "Move",
             "movie folders",
             lambda: self._movie_editor_api.put_movie_editor(
@@ -301,6 +312,7 @@ class RadarrAdapter:
         response = translate_api_error(
             "Radarr",
             ApiException,
+            ArrOperation.START_FOLDER_RESCAN,
             "Start",
             "folder rescan",
             lambda: self._command_api.create_command(

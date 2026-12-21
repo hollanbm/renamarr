@@ -2,8 +2,10 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Protocol
+from uuid import uuid4
 
 import pytest
+from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from pyconfigparser import Config, ConfigFileNotFoundError, configparser
 from pytest_mock import MockerFixture
 from schedule import Job, clear, get_jobs
@@ -18,6 +20,7 @@ from renamarr.logging_config import LoggingConfigurator
 from renamarr.models.command import CommandPollingSettings
 from renamarr.models.media import MediaItem
 from renamarr.protocols import ArrAdapter
+from renamarr.telemetry.fields import arr_api_key
 
 # disable config caching
 configparser.hold_an_instance = False
@@ -33,6 +36,7 @@ class _RenamarrConfig(Protocol):
     hourly_job: bool
     analyze_files: bool
     rename_folders: bool
+    log_to_file: bool
     schedule: _ScheduleConfig
     command_polling: CommandPollingSettings
 
@@ -103,6 +107,57 @@ class TestMain:
                 for event in events
             )
 
+    def test_otlp_redacts_instance_credentials_during_setup_and_scheduled_scans(
+        self,
+        config: Config,
+        tmp_path: Path,
+        restore_default_logger: None,
+        mocker: MockerFixture,
+    ) -> None:
+        active = _service_config(config, "sonarr")
+        disabled = _service_config(config, "sonarr", 1)
+        active.api_key, disabled.api_key = uuid4().hex, uuid4().hex
+        active.name = f"shows-{active.api_key}"
+        disabled.name = f"https://{uuid4().hex}@arr.test/{disabled.api_key}"
+        active.renamarr.enabled = True
+        active.renamarr.log_to_file = True
+        mocker.patch.dict(
+            os.environ,
+            {
+                "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://collector.test/v1/logs",
+                "LOG_DIR": str(tmp_path),
+            },
+            clear=True,
+        )
+        mocker.patch("main.load_dotenv")
+        mocker.patch("main.configparser.get_config", return_value=config)
+        mocker.patch(
+            "renamarr.logging_config.TimedRotatingFileHandler", side_effect=OSError
+        )
+        self.logging_configurator_factory.return_value = LoggingConfigurator()
+        self.scheduler_loop.side_effect = lambda: get_jobs()[0].run()
+        mocker.patch("main.create_arr_adapter", side_effect=RuntimeError)
+        sink = InMemoryLogRecordExporter()
+        mocker.patch(
+            "renamarr.telemetry.configuration.OTLPLogExporter", return_value=sink
+        )
+
+        Main().start()
+
+        assert not arr_api_key.get()
+        assert [
+            entry.log_record.attributes["renamarr.instance"]
+            for entry in sink.get_finished_logs()
+            if entry.log_record.attributes
+            and entry.log_record.attributes["renamarr.service"] == "sonarr"
+        ] == [
+            "shows-[REDACTED]",
+            "shows-[REDACTED]",
+            "https://[REDACTED]@arr.test/[REDACTED]",
+            "https://[REDACTED]@arr.test/[REDACTED]",
+            "shows-[REDACTED]",
+        ]
+
     def test_start_uses_config_dir_env_var(self, config_dir, mocker) -> None:
         config = configparser.get_config(
             CONFIG_SCHEMA,
@@ -169,6 +224,9 @@ class TestMain:
             analyze_files=True,
             rename_folders=False,
             command_polling=CommandPollingSettings(45, 5),
+            tracer=mocker.ANY,
+            full_trace=False,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -301,7 +359,9 @@ radarr:
             mocker.call.load_dotenv(".env.local"),
             mocker.call.logging_configurator(),
         ]
-        self.logging_configurator.configure_stdout.assert_called_once_with()
+        self.logging_configurator.configure_stdout.assert_called_once_with(
+            correlate=False
+        )
 
     def test_scheduler_loop_runs_pending_and_updates_health(
         self, mocker: MockerFixture
@@ -386,6 +446,9 @@ radarr:
             analyze_files=True,
             rename_folders=True,
             command_polling=config.sonarr[0].renamarr.command_polling,
+            tracer=mocker.ANY,
+            full_trace=False,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -487,6 +550,9 @@ radarr:
             analyze_files=service_config.renamarr.analyze_files,
             rename_folders=service_config.renamarr.rename_folders,
             command_polling=service_config.renamarr.command_polling,
+            tracer=mocker.ANY,
+            full_trace=False,
+            disabled_instrumentations=frozenset(),
         )
         assert renamarr.call_args_list == [
             expected_renamarr_call,
@@ -548,6 +614,9 @@ radarr:
                 analyze_files=instance_config.renamarr.analyze_files,
                 rename_folders=instance_config.renamarr.rename_folders,
                 command_polling=instance_config.renamarr.command_polling,
+                tracer=mocker.ANY,
+                full_trace=False,
+                disabled_instrumentations=frozenset(),
             )
             for (_, instance_config), adapter in zip(
                 enabled_instances, adapters, strict=True
@@ -662,6 +731,9 @@ radarr:
             analyze_files=config.radarr[0].renamarr.analyze_files,
             rename_folders=config.radarr[0].renamarr.rename_folders,
             command_polling=config.radarr[0].renamarr.command_polling,
+            tracer=mocker.ANY,
+            full_trace=False,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()
@@ -689,6 +761,9 @@ radarr:
             analyze_files=True,
             rename_folders=True,
             command_polling=config.radarr[0].renamarr.command_polling,
+            tracer=mocker.ANY,
+            full_trace=False,
+            disabled_instrumentations=frozenset(),
         )
         renamarr.return_value.scan.assert_called_once_with()
         adapter.close.assert_called_once_with()

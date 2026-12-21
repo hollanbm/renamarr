@@ -1,0 +1,521 @@
+import json
+import os
+from collections.abc import Iterator
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from io import StringIO
+from threading import Thread
+from uuid import uuid4
+
+import pytest
+import schedule
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
+    ExportLogsServiceRequest,
+)
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+    ExportTraceServiceRequest,
+)
+from pyconfigparser import ConfigFileNotFoundError, configparser
+from pytest_mock import MockerFixture
+
+from config_schema import CONFIG_SCHEMA
+from main import Main
+from renamarr.adapter_factory import ArrService, create_arr_adapter
+from renamarr.exceptions import ArrOperationError
+from renamarr.models.media import MediaItem
+from renamarr.models.scan import WorkSummary
+from renamarr.protocols import ArrAdapter
+from renamarr.renamarr import Renamarr
+from renamarr.telemetry.configuration import TelemetrySettings, telemetry
+from renamarr.telemetry.http import arr_destination
+
+
+@pytest.fixture
+def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
+    requests: dict[str, list[bytes]] = {}
+    moves: list[dict[str, object]] = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            route = self.path.partition("?")[0].split("/")[-1]
+            payload = {
+                "mediamanagement": {"enableMediaInfo": True},
+                "731": {"status": "completed", "result": "successful"},
+                "732": {"status": "completed", "result": "successful"},
+                "rename": [],
+                "rootfolder": [{"path": "/media"}],
+                "folder": {"folder": "Sample Title"},
+                "command": moves,
+            }.get(
+                route, [{"id": 91824, "title": "Sample Title", "path": "/media/sample"}]
+            )
+            if route == "rename" and self.path.startswith("/private/sonarr"):
+                self.respond({"message": "private error"}, 400)
+            else:
+                self.respond(payload)
+
+        def do_PUT(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            movie = self.path.endswith("/movie/editor")
+            moves.append(
+                {
+                    "id": 732,
+                    "name": "BulkMoveMovie" if movie else "BulkMoveSeries",
+                    "status": "started",
+                    "body": {
+                        "destinationRootFolder": "/media",
+                        "movies" if movie else "series": [
+                            {
+                                "movieId" if movie else "seriesId": 91824,
+                                "sourcePath": "/media/sample",
+                            }
+                        ],
+                    },
+                }
+            )
+            self.respond({})
+
+        def respond(self, payload: object, status: int = 200) -> None:
+            body = json.dumps(payload).encode()
+            requests.setdefault(self.path, []).append(
+                self.headers.get("traceparent", "").encode()
+            )
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Test", "private header")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path.endswith("/command"):
+                self.respond({"id": 731})
+                return
+            assert "traceparent" not in self.headers
+            assert self.headers["Content-Type"] == "application/x-protobuf"
+            assert self.headers["X-Test"] == "loopback"
+            requests.setdefault(self.path, []).append(body)
+            self.send_response(400 if self.path == "/reject" else 200)
+            self.send_header("Content-Type", "application/x-protobuf")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    with HTTPServer(("127.0.0.1", 0), Receiver) as server:
+        mocker.patch.dict(
+            os.environ,
+            {
+                "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{server.server_port}",
+                "OTEL_EXPORTER_OTLP_HEADERS": "X-Test=loopback",
+                "OTEL_RESOURCE_ATTRIBUTES": "service.namespace=media",
+                "OTEL_SERVICE_NAME": "synthetic",
+                "LOG_FORMAT": "json",
+                "LOG_LEVEL": "DEBUG",
+                "CONFIG_DIR": ".",
+                "NO_PROXY": "*",
+            },
+            clear=True,
+        )
+        mocker.patch("main.load_dotenv")
+        mocker.patch("main.HealthReporter")
+        worker = Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+        worker.start()
+        try:
+            yield requests
+        finally:
+            server.shutdown()
+            worker.join()
+            schedule.clear()
+
+
+@pytest.mark.parametrize("service", ArrService)
+@pytest.mark.parametrize("mode", ["compact", "full", "unsampled", "disabled"])
+def test_generated_clients_complete_folder_move_and_rescan(
+    receiver: dict[str, list[bytes]], service: ArrService, mode: str
+) -> None:
+    url = os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"]
+    if mode == "unsampled":
+        os.environ["OTEL_TRACES_SAMPLER"] = "always_off"
+    settings = TelemetrySettings(traces=mode != "disabled", full_trace=mode == "full")
+    with (
+        telemetry(settings) as tracer,
+        arr_destination.set(url),
+        closing(create_arr_adapter(service, url, uuid4().hex)) as adapter,
+    ):
+        result = Renamarr(
+            service.value,
+            adapter,
+            rename_folders=True,
+            tracer=tracer,
+            full_trace=settings.full_trace,
+        ).scan()
+    assert result.successful
+    assert result.folder_renames == WorkSummary(success=1)
+    assert len(receiver["/api/v3/command"]) == 3
+    assert "/api/v3/command/732" in receiver
+    assert "/api/v3/command/731" in receiver
+    assert ("/v1/traces" in receiver) == (mode in {"compact", "full"})
+
+
+def test_otlp_delivery_for_initial_and_scheduled_jobs(
+    receiver: dict[str, list[bytes]],
+    mocker: MockerFixture,
+    restore_default_logger: None,
+) -> None:
+    stream = StringIO()
+    mocker.patch("renamarr.logging_config.stdout", stream)
+    config = configparser.get_config(
+        CONFIG_SCHEMA, config_dir="tests/fixtures", file_name="disabled.yml"
+    )
+    instance = config.radarr[0].renamarr
+    instance.enabled = True
+    instance.schedule.enabled = True
+    instance.analyze_files = False
+    instance.rename_folders = False
+    instance.log_to_file = False
+    mocker.patch("main.configparser.get_config", return_value=config)
+    adapter = mocker.Mock(spec=ArrAdapter)
+    adapter.list_media_items.return_value = [
+        MediaItem(1, "private title", "/private/path")
+    ]
+    adapter.get_file_rename_candidate.side_effect = [
+        None,
+        ArrOperationError("private detail"),
+    ]
+    mocker.patch("main.create_arr_adapter", return_value=adapter)
+    mocker.patch.object(
+        Main, "_run_scheduler_forever", side_effect=lambda: schedule.get_jobs()[0].run()
+    )
+
+    Main().start()
+
+    assert set(receiver) == {"/v1/logs", "/v1/traces"}
+    assert (
+        "private title" in stream.getvalue() and "private detail" in stream.getvalue()
+    )
+    assert all(
+        b"private" not in body for batches in receiver.values() for body in batches
+    )
+    logs = [
+        entry
+        for body in receiver["/v1/logs"]
+        for entry in ExportLogsServiceRequest.FromString(body).resource_logs
+    ]
+    traces = [
+        entry
+        for body in receiver["/v1/traces"]
+        for entry in ExportTraceServiceRequest.FromString(body).resource_spans
+    ]
+    assert logs[0].resource == traces[0].resource
+    attrs = {attr.key: attr.value.string_value for attr in logs[0].resource.attributes}
+    assert attrs["service.name"] == "synthetic"
+    assert attrs["service.namespace"] == "media"
+    records = [
+        r for entry in logs for scope in entry.scope_logs for r in scope.log_records
+    ]
+    spans = [s for entry in traces for scope in entry.scope_spans for s in scope.spans]
+    roots = {s.trace_id: s.span_id for s in spans if s.name == "renamarr.scan"}
+    assert len(roots) == 2
+    local = [json.loads(line) for line in stream.getvalue().splitlines()]
+    summaries = [
+        r for r in records if r.body.string_value.startswith("Finished Renamarr")
+    ]
+    assert len(summaries) == 2
+    for summary in summaries:
+        assert summary.span_id == roots[summary.trace_id]
+        assert any(
+            e.get("trace_id") == summary.trace_id.hex()
+            and e.get("span_id") == summary.span_id.hex()
+            and e["message"] == summary.body.string_value
+            for e in local
+        )
+        assert any(
+            attr.key == "renamarr.items_found" and attr.value.int_value == 1
+            for attr in summary.attributes
+        )
+    [failure] = [r for r in records if r.body.string_value == "Arr operation failed"]
+    assert any(
+        s.name == "renamarr.file_renames" and s.span_id == failure.span_id
+        for s in spans
+    )
+
+
+def test_rejected_export_preserves_configuration_exit(
+    receiver: dict[str, list[bytes]],
+    mocker: MockerFixture,
+    restore_default_logger: None,
+) -> None:
+    os.environ["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = (
+        os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] + "/reject"
+    )
+    os.environ["OTEL_TRACES_EXPORTER"] = "none"
+    mocker.patch(
+        "main.configparser.get_config",
+        side_effect=ConfigFileNotFoundError("private detail"),
+    )
+    with pytest.raises(SystemExit) as error:
+        Main().start()
+    assert error.value.code == 1
+    assert set(receiver) == {"/reject"}
+    assert b"private" not in receiver["/reject"][0]
+
+
+@pytest.mark.parametrize(
+    ("detail", "disabled", "exclude"),
+    [
+        ("compact", "", ""),
+        ("full", "", ""),
+        ("full", "renamarr_items,renamarr_polling", ""),
+        ("full", "urllib3", ""),
+        (
+            "full",
+            "",
+            "titles,paths,ids,host,query,errors,instance,commands,batches,http",
+        ),
+    ],
+)
+def test_generated_arr_clients_export_only_safe_http_spans(
+    receiver: dict[str, list[bytes]],
+    detail: str,
+    disabled: str,
+    exclude: str,
+    mocker: MockerFixture,
+    restore_default_logger: None,
+) -> None:
+    os.environ.update(
+        RENAMARR_TRACE_DETAIL=detail,
+        RENAMARR_TRACE_EXCLUDE=exclude,
+        OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=disabled,
+        OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_REQUEST=".*",
+        OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_RESPONSE=".*",
+    )
+    config = configparser.get_config(
+        CONFIG_SCHEMA, config_dir="tests/fixtures", file_name="disabled.yml"
+    )
+    synthetic_key = uuid4().hex
+    for instance in (config.sonarr[0], config.radarr[0]):
+        instance.api_key = synthetic_key
+        instance.url = (
+            f"{os.environ['OTEL_EXPORTER_OTLP_ENDPOINT']}/private/{instance.name}"
+        )
+        instance.renamarr.enabled = True
+        instance.renamarr.schedule.enabled = False
+        instance.renamarr.analyze_files = True
+        instance.renamarr.rename_folders = False
+        instance.renamarr.log_to_file = False
+    mocker.patch("main.configparser.get_config", return_value=config)
+
+    Main().start()
+
+    exported = [
+        body for route in ("/v1/logs", "/v1/traces") for body in receiver[route]
+    ]
+    assert all(
+        synthetic_key.encode() not in body
+        and b"private header" not in body
+        and b"private error" not in body
+        and b"127.0.0.1:" not in body
+        and b"RescanMovie" not in body
+        and b"RescanSeries" not in body
+        for body in exported
+    )
+    assert all(
+        b"Sample Title" not in body
+        and b"/media/sample" not in body
+        and b"127.0.0.1" not in body
+        for body in receiver["/v1/logs"]
+    )
+    spans = {
+        span.span_id: span
+        for body in receiver["/v1/traces"]
+        for resource in ExportTraceServiceRequest.FromString(body).resource_spans
+        for scope in resource.scope_spans
+        for span in scope.spans
+    }
+    requests = {
+        path: headers
+        for path, headers in receiver.items()
+        if path.startswith("/private/")
+    }
+    assert len(requests) == 10
+    clients = [s for s in spans.values() if s.kind == s.SPAN_KIND_CLIENT]
+    if exclude:
+        assert len(clients) == 10
+        assert any(span.name == "renamarr.item" for span in spans.values())
+        for span in spans.values():
+            fields = {a.key for a in span.attributes}
+            assert fields.isdisjoint(
+                {
+                    "server.address",
+                    "server.port",
+                    "renamarr.instance",
+                    "error.type",
+                    "exception.message",
+                    "renamarr.command",
+                    "renamarr.command.id",
+                    "renamarr.poll_attempts",
+                    "renamarr.media.title",
+                    "renamarr.media.path",
+                    "renamarr.media.id",
+                    "url.path",
+                    "url.query",
+                    "url.scheme",
+                    "user_agent.original",
+                    "http.response.body.size",
+                }
+            )
+        assert all(
+            b"Sample Title" not in body
+            and b"/media/sample" not in body
+            and b"127.0.0.1" not in body
+            and b"movieId=91824" not in body
+            and b"seriesId=91824" not in body
+            for body in receiver["/v1/traces"]
+        )
+        return
+    for span in spans.values():
+        addresses = [
+            a.value.string_value for a in span.attributes if a.key == "server.address"
+        ]
+        if span.name == "renamarr.item" or span.kind == span.SPAN_KIND_CLIENT:
+            assert addresses == ["127.0.0.1"]
+        else:
+            assert not addresses
+        media = {
+            attr.key: attr.value.string_value or attr.value.int_value
+            for attr in span.attributes
+            if attr.key.startswith("renamarr.media.")
+        }
+        if span.name in {"renamarr.item", "GET /api/v3/rename"}:
+            assert media == {
+                "renamarr.media.id": 91824,
+                "renamarr.media.title": "Sample Title",
+                "renamarr.media.path": "/media/sample",
+            }
+        else:
+            assert not media
+    if disabled == "urllib3":
+        assert not clients
+        assert all(headers == [b""] for headers in requests.values())
+        return
+    if detail == "compact":
+        assert not any(s.name == "renamarr.item" for s in spans.values())
+        assert (
+            len([s for s in spans.values() if s.name == "renamarr.command.wait"]) == 2
+        )
+        assert sorted(s.name for s in clients) == [
+            "GET /api/v3/rename",
+            "POST /api/v3/command",
+            "POST /api/v3/command",
+        ]
+        for phase in (
+            "renamarr.analysis",
+            "renamarr.discovery",
+            "renamarr.file_renames",
+        ):
+            summaries = [
+                {a.key: a.value.int_value for a in s.attributes}
+                for s in spans.values()
+                if s.name == phase
+            ]
+            assert len(summaries) == 2
+            assert all(
+                s["renamarr.http.requests"]
+                == (3 if phase == "renamarr.analysis" else 1)
+                for s in summaries
+            )
+            assert sum(s["renamarr.http.failed"] for s in summaries) == int(
+                phase == "renamarr.file_renames"
+            )
+    else:
+        assert len(clients) == len(requests)
+    for path, (header,) in requests.items():
+        _, trace_id, span_id, _ = header.decode().split("-")
+        if detail == "compact" and bytes.fromhex(span_id) not in spans:
+            continue
+        span = spans[bytes.fromhex(span_id)]
+        assert span.trace_id.hex() == trace_id
+        parent = spans[span.parent_span_id]
+        assert span.trace_id == parent.trace_id
+        _, _, service, route = path.partition("?")[0].split("/", 3)
+        template = "/" + route.replace("/731", "/{id}")
+        method = "POST" if path.endswith("/command") else "GET"
+        assert span.name == f"{method} {template}"
+        assert not span.events and not span.status.message
+        fields = {attr.key: attr.value for attr in span.attributes}
+        assert fields["renamarr.service"].string_value == service
+        assert fields["renamarr.instance"].string_value == service
+        assert fields["url.template"].string_value == template
+        assert fields["url.scheme"].string_value == "http"
+        assert fields["url.path"].string_value == path.partition("?")[0]
+        assert fields["server.port"].int_value == int(
+            os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"].split(":")[-1]
+        )
+        assert fields["network.protocol.version"].string_value
+        assert fields["http.response.body.size"].int_value > 0
+        assert (
+            fields["http.response.header.content_type"].string_value
+            == "application/json"
+        )
+        if method == "POST":
+            assert fields["http.request.body.size"].int_value > 0
+        if "/rename" in path:
+            assert fields["url.query"].string_value == path.partition("?")[2]
+        assert (
+            fields["renamarr.operation"].string_value
+            == {
+                "/api/v3/command": "start_analysis",
+                "/api/v3/command/{id}": "command_status",
+                "/api/v3/movie": "list_movies",
+                "/api/v3/series": "list_series",
+                "/api/v3/config/mediamanagement": "media_settings",
+                "/api/v3/rename": "file_preview",
+            }[template]
+        )
+        assert fields.keys() <= {
+            "server.address",
+            "server.port",
+            "url.scheme",
+            "url.path",
+            "url.query",
+            "http.request.body.size",
+            "http.response.body.size",
+            "http.request.header.content_type",
+            "http.response.header.content_type",
+            "network.protocol.version",
+            "user_agent.original",
+            "exception.message",
+            "renamarr.service",
+            "renamarr.instance",
+            "url.template",
+            "renamarr.operation",
+            "renamarr.media.id",
+            "renamarr.command",
+            "renamarr.command.id",
+            "renamarr.media.title",
+            "renamarr.media.path",
+            "http.method",
+            "http.status_code",
+            "http.request.method",
+            "http.response.status_code",
+            "error.type",
+        }
+        code = fields.get("http.status_code") or fields["http.response.status_code"]
+        failed = "/sonarr/" in path and "/rename" in path
+        assert code.int_value == (400 if failed else 200)
+        if failed:
+            assert fields["error.type"].string_value == "400"
+            assert fields["exception.message"].string_value == "Bad Request"
+        if path.endswith("/731") and not disabled:
+            assert fields["renamarr.command.id"].int_value == 731
+            assert parent.name == "renamarr.command.wait"
+        elif "/rename" in path:
+            assert parent.name == (
+                "renamarr.file_renames"
+                if disabled or detail == "compact"
+                else "renamarr.item"
+            )
+        elif path.endswith(("/movie", "/series")):
+            assert parent.name == "renamarr.discovery"
+        else:
+            assert parent.name == "renamarr.analysis"
