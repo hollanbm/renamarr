@@ -13,13 +13,13 @@ sonarr:
       enabled: true
 ```
 
-| Section                               | What you can configure                                         |
-| ------------------------------------- | -------------------------------------------------------------- |
-| [Instances](instances.md)             | Sonarr and Radarr connections, enabled jobs and rename options |
-| [API keys](api-keys.md)               | Authentication for each instance                               |
-| [Scheduling](scheduling.md)           | Recurring intervals and one-off jobs                           |
-| [Command polling](command-polling.md) | How long to wait for each service command                      |
-| [Logging](logging.md)                 | Log levels, file locations, rotation and retention             |
-| [OpenTelemetry](opentelemetry.md)     | Optional OTLP log export, tracing and correlation              |
+| Section                                 | What you can configure                                         |
+| --------------------------------------- | -------------------------------------------------------------- |
+| [Instances](instances.md)               | Sonarr and Radarr connections, enabled jobs and rename options |
+| [API keys](api-keys/index.md)           | Authentication for each instance                               |
+| [Scheduling](scheduling.md)             | Recurring intervals and one-off jobs                           |
+| [Command polling](command-polling.md)   | How long to wait for each service command                      |
+| [Logging](logging/index.md)             | Log levels, file locations, rotation and retention             |
+| [OpenTelemetry](opentelemetry/index.md) | Optional OTLP log export, tracing and correlation              |
 
 For complete examples, see [recurring jobs](../getting-started/installation.md) and [external scheduling](../getting-started/external-scheduler.md).

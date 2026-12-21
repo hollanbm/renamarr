@@ -5,7 +5,7 @@ Use a recurring job to run immediately and then every hour by default. You need 
 ## Configure your libraries
 
 1. Save the example below as `config.yml` next to `docker-compose.yml`.
-2. Remove unused instances. Set each remaining `url` and [API key](../configuration/api-keys.md). Inside a container, `localhost` refers to that container.
+2. Remove unused instances. Set each remaining `url` and [API key](../configuration/api-keys/index.md). Inside a container, `localhost` refers to that container.
 3. Review the [instance settings](../configuration/instances.md). The example enables file analysis and logging for some libraries. If you keep file logging enabled, configure the writable volume below.
 
 ```yaml
@@ -27,4 +27,4 @@ docker compose up -d
 docker compose logs -f renamarr
 ```
 
-Check the [rename totals](../configuration/logging.md) for failures. Adjust the [schedule](../configuration/scheduling.md) to change how often the job runs. To reload a changed configuration, run `docker compose up -d --force-recreate`.
+Check the [rename totals](../configuration/logging/output-formats.md#scan-totals) for failures. Adjust the [schedule](../configuration/scheduling.md) to change how often the job runs. To reload a changed configuration, run `docker compose up -d --force-recreate`.
