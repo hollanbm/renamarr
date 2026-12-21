@@ -80,7 +80,11 @@ def _filtered_url(url: str) -> str:
         return "excluded"
     default_port = {"http": 80, "https": 443}.get(destination.scheme)
     suffix = f":{port}" if port and port != default_port else ""
-    origin = f"{destination.scheme}://{destination.hostname}{suffix}"
+    host = destination.hostname or ""
+    # urllib3 pool hosts omit IPv6 brackets, while absolute URLs retain them.
+    if ":" in host and url.startswith(f"{destination.scheme}://["):
+        host = f"[{host}]"
+    origin = f"{destination.scheme}://{host}{suffix}"
     if not url.startswith(f"{origin}{destination.path.rstrip('/')}/"):
         return "excluded"
     path, _, query = url.removeprefix(origin).partition("?")

@@ -15,6 +15,7 @@ from renamarr.telemetry.configuration import TelemetrySettings, telemetry
 from renamarr.telemetry.fields import arr_api_key, redact
 from renamarr.telemetry.http import (
     ArrOperation,
+    _filtered_url,
     arr_api_call,
     arr_destination,
     server_attributes,
@@ -47,6 +48,27 @@ def test_server_attributes_only_include_the_configured_host(
 ) -> None:
     with arr_destination.set(url):
         assert server_attributes() == expected
+
+
+def test_redact_removes_url_credentials_without_an_active_key() -> None:
+    assert (
+        redact("Failed https://example:p%40ss@arr.test/path and http://user@[::1]:80")
+        == "Failed https://[REDACTED]@arr.test/path and http://[REDACTED]@[::1]:80"
+    )
+
+
+@pytest.mark.parametrize("host", ["[2001:db8::1]", "2001:db8::1"])
+def test_ipv6_filter_preserves_port_and_base_path_boundaries(host: str) -> None:
+    with (
+        arr_destination.set("http://[2001:db8::1]:8989/base"),
+        arr_api_call.set(ArrOperation.FILE_PREVIEW),
+    ):
+        assert (
+            _filtered_url(f"http://{host}:8989/base/api")
+            == "http://arr.invalid/base/api?"
+        )
+        assert _filtered_url(f"http://{host}:8990/base/api") == "excluded"
+        assert _filtered_url(f"http://{host}:8989/base-other/api") == "excluded"
 
 
 def test_unscoped_client_spans_are_discarded(sink: InMemorySpanExporter) -> None:

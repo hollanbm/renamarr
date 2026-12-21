@@ -1,3 +1,4 @@
+import re
 from contextvars import ContextVar
 from urllib.parse import quote, quote_plus
 
@@ -66,7 +67,8 @@ def excluded_fields(setting: str) -> frozenset[str]:
 
 
 def redact(value: str) -> str:
-    """Remove the current instance key from text before SDK truncation or export."""
+    """Remove URL credentials and the instance key before truncation or export."""
+    value = re.sub(r"(://)[^/?#\s]+@", r"\1[REDACTED]@", value)
     key = arr_api_key.get()
     if not key or (key not in value and "%" not in value and "+" not in value):
         return value
