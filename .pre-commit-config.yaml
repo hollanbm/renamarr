@@ -79,3 +79,9 @@ repos:
         language: system
         files: ^(src/|tests/|pyproject\.toml|uv\.lock)
         pass_filenames: false
+      - id: docs-test
+        name: Test documentation
+        entry: mise run docs-test
+        language: system
+        files: ^(docs/|example/|overrides/|tests/docs/|zensical\.toml$|scripts/build-docs\.sh$)
+        pass_filenames: false
