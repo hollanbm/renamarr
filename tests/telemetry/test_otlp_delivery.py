@@ -1,6 +1,7 @@
 import json
 import os
 from collections.abc import Iterator
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import StringIO
 from threading import Thread
@@ -19,14 +20,20 @@ from pytest_mock import MockerFixture
 
 from config_schema import CONFIG_SCHEMA
 from main import Main
+from renamarr.adapter_factory import ArrService, create_arr_adapter
 from renamarr.exceptions import ArrOperationError
 from renamarr.models.media import MediaItem
+from renamarr.models.scan import WorkSummary
 from renamarr.protocols import ArrAdapter
+from renamarr.renamarr import Renamarr
+from renamarr.telemetry.configuration import TelemetrySettings, telemetry
+from renamarr.telemetry.http import arr_destination
 
 
 @pytest.fixture
 def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
     requests: dict[str, list[bytes]] = {}
+    moves: list[dict[str, object]] = []
 
     class Receiver(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -34,7 +41,11 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
             payload = {
                 "mediamanagement": {"enableMediaInfo": True},
                 "731": {"status": "completed", "result": "successful"},
+                "732": {"status": "completed", "result": "successful"},
                 "rename": [],
+                "rootfolder": [{"path": "/media"}],
+                "folder": {"folder": "Sample Title"},
+                "command": moves,
             }.get(
                 route, [{"id": 91824, "title": "Sample Title", "path": "/media/sample"}]
             )
@@ -42,6 +53,27 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
                 self.respond({"message": "private error"}, 400)
             else:
                 self.respond(payload)
+
+        def do_PUT(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            movie = self.path.endswith("/movie/editor")
+            moves.append(
+                {
+                    "id": 732,
+                    "name": "BulkMoveMovie" if movie else "BulkMoveSeries",
+                    "status": "started",
+                    "body": {
+                        "destinationRootFolder": "/media",
+                        "movies" if movie else "series": [
+                            {
+                                "movieId" if movie else "seriesId": 91824,
+                                "sourcePath": "/media/sample",
+                            }
+                        ],
+                    },
+                }
+            )
+            self.respond({})
 
         def respond(self, payload: object, status: int = 200) -> None:
             body = json.dumps(payload).encode()
@@ -94,6 +126,35 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
             server.shutdown()
             worker.join()
             schedule.clear()
+
+
+@pytest.mark.parametrize("service", ArrService)
+@pytest.mark.parametrize("mode", ["compact", "full", "unsampled", "disabled"])
+def test_generated_clients_complete_folder_move_and_rescan(
+    receiver: dict[str, list[bytes]], service: ArrService, mode: str
+) -> None:
+    url = os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"]
+    if mode == "unsampled":
+        os.environ["OTEL_TRACES_SAMPLER"] = "always_off"
+    settings = TelemetrySettings(traces=mode != "disabled", full_trace=mode == "full")
+    with (
+        telemetry(settings) as tracer,
+        arr_destination.set(url),
+        closing(create_arr_adapter(service, url, uuid4().hex)) as adapter,
+    ):
+        result = Renamarr(
+            service.value,
+            adapter,
+            rename_folders=True,
+            tracer=tracer,
+            full_trace=settings.full_trace,
+        ).scan()
+    assert result.successful
+    assert result.folder_renames == WorkSummary(success=1)
+    assert len(receiver["/api/v3/command"]) == 3
+    assert "/api/v3/command/732" in receiver
+    assert "/api/v3/command/731" in receiver
+    assert ("/v1/traces" in receiver) == (mode in {"compact", "full"})
 
 
 def test_otlp_delivery_for_initial_and_scheduled_jobs(

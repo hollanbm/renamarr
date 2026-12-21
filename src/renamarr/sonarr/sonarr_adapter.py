@@ -249,7 +249,7 @@ class SonarrAdapter:
                 )
             )
             try:
-                payload = response.read()
+                payload = response.data
             finally:
                 response.release_conn()
             if not 200 <= response.status <= 299:
@@ -279,7 +279,7 @@ class SonarrAdapter:
         def get_command_payload() -> bytes:
             response = self._command_api.list_command_without_preload_content()
             try:
-                payload = response.read()
+                payload = response.data
             finally:
                 response.release_conn()
             if not 200 <= response.status <= 299:

@@ -14,6 +14,7 @@ from radarr import (
 from radarr import CommandResult as RadarrCommandResult
 from radarr import CommandStatus as RadarrCommandStatus
 from radarr.rest import ApiException
+from urllib3 import HTTPResponse
 
 from renamarr.exceptions import ArrOperationError
 from renamarr.models.command import CommandStatus
@@ -196,7 +197,7 @@ def test_starts_aggregate_movie_rename(
 
 
 def test_uses_radarr_folder_endpoints_and_payloads(
-    adapter: RadarrAdapter, radarr_apis: dict[str, MagicMock]
+    adapter: RadarrAdapter, radarr_apis: dict[str, MagicMock], mocker: MockerFixture
 ) -> None:
     movie_a = MediaItem(1, "Movie A", "/movies/Old A")
     movie_b = MediaItem(2, "Movie B", "/movies/Old B")
@@ -207,8 +208,8 @@ def test_uses_radarr_folder_endpoints_and_payloads(
         RootFolderResource(path="/movies-4k"),
     ]
     movie_folder_api = radarr_apis["MovieFolderApi"]
-    folder_response = MagicMock(status=200)
-    folder_response.read.return_value = b'{"folder": "Movie A (2026)"}'
+    folder_response = HTTPResponse(status=200, body=b'{"folder": "Movie A (2026)"}')
+    release = mocker.spy(folder_response, "release_conn")
     movie_folder_api.get_movie_folder_without_preload_content.return_value = (
         folder_response
     )
@@ -223,8 +224,7 @@ def test_uses_radarr_folder_endpoints_and_payloads(
     movie_folder_api.get_movie_folder_without_preload_content.assert_called_once_with(
         id=1
     )
-    folder_response.read.assert_called_once_with()
-    folder_response.release_conn.assert_called_once_with()
+    release.assert_called_once_with()
     movie_editor_api = radarr_apis["MovieEditorApi"]
     movie_editor_api.put_movie_editor.assert_called_once()
     editor = movie_editor_api.put_movie_editor.call_args.args[0]
@@ -295,8 +295,7 @@ def test_translates_api_errors_at_every_boundary(
         "move": lambda: adapter.move_folder(folder_batch),
         "rescan": lambda: adapter.start_folder_rescan(folder_batch),
     }
-    snapshot = MagicMock(status=200)
-    snapshot.read.return_value = b"[]"
+    snapshot = HTTPResponse(status=200, body=b"[]")
     radarr_apis[
         "CommandApi"
     ].list_command_without_preload_content.return_value = snapshot
@@ -416,8 +415,9 @@ def test_rejects_non_successful_folder_response_before_parsing(
     radarr_apis: dict[str, MagicMock],
     status: int,
 ) -> None:
-    folder_response = MagicMock(status=status, reason="Unexpected status")
-    folder_response.read.return_value = b"not json"
+    folder_response = MagicMock(
+        status=status, reason="Unexpected status", data=b"not json"
+    )
     radarr_apis[
         "MovieFolderApi"
     ].get_movie_folder_without_preload_content.return_value = folder_response
@@ -446,8 +446,7 @@ def test_rejects_malformed_folder_response(
     payload: bytes,
     message: str,
 ) -> None:
-    folder_response = MagicMock(status=200)
-    folder_response.read.return_value = payload
+    folder_response = MagicMock(status=200, data=payload)
     radarr_apis[
         "MovieFolderApi"
     ].get_movie_folder_without_preload_content.return_value = folder_response
@@ -487,10 +486,12 @@ def test_identifies_move_command_using_raw_snapshots(
             "movies": [{"movieId": 1, "sourcePath": item.path}],
         },
     }
-    before = mocker.Mock(status=200)
-    before.read.return_value = dumps([command] if deduplicated else []).encode()
-    after = mocker.Mock(status=200)
-    after.read.return_value = dumps([command]).encode()
+    before = HTTPResponse(
+        status=200, body=dumps([command] if deduplicated else []).encode()
+    )
+    after = HTTPResponse(status=200, body=dumps([command]).encode())
+    release_before = mocker.spy(before, "release_conn")
+    release_after = mocker.spy(after, "release_conn")
     command_api = radarr_apis["CommandApi"]
     command_api.list_command_without_preload_content.side_effect = [before, after]
     editor = radarr_apis["MovieEditorApi"].put_movie_editor
@@ -505,8 +506,8 @@ def test_identifies_move_command_using_raw_snapshots(
         "editor",
         "snapshot",
     ]
-    before.release_conn.assert_called_once_with()
-    after.release_conn.assert_called_once_with()
+    release_before.assert_called_once_with()
+    release_after.assert_called_once_with()
     command_api.list_command.assert_not_called()
     payload = editor.call_args.args[0].model_dump(
         mode="json", by_alias=True, exclude_none=True
@@ -532,12 +533,13 @@ def test_move_snapshot_errors_prevent_identification(
 ) -> None:
     item = MediaItem(1, "Item", "/movies/old")
     batch = FolderRenameBatch("/movies", (item,))
-    good = mocker.Mock(status=200)
-    good.read.return_value = b"[]"
+    good = HTTPResponse(status=200, body=b"[]")
     broken = mocker.Mock(status=500 if failure == "http" else 200, reason="broken")
-    broken.read.return_value = b"invalid" if failure == "invalid" else b"[]"
+    broken.data = b"invalid" if failure == "invalid" else b"[]"
     if failure == "read":
-        broken.read.side_effect = ApiException(reason="read failed")
+        type(broken).data = mocker.PropertyMock(
+            side_effect=ApiException(reason="read failed")
+        )
     if failure == "ambiguous":
         command = {
             "id": 1,
@@ -548,7 +550,7 @@ def test_move_snapshot_errors_prevent_identification(
                 "movies": [{"movieId": 1, "sourcePath": item.path}],
             },
         }
-        broken.read.return_value = dumps([command, command | {"id": 2}]).encode()
+        broken.data = dumps([command, command | {"id": 2}]).encode()
     snapshot = radarr_apis["CommandApi"].list_command_without_preload_content
     response = ApiException(reason="request failed") if failure == "request" else broken
     snapshot.side_effect = [response] if stage == "before" else [good, response]
