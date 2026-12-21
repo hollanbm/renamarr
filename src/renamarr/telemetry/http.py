@@ -5,12 +5,12 @@ from dataclasses import dataclass
 from enum import Enum
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from opentelemetry.instrumentation.urllib3 import RequestInfo, URLLib3Instrumentor
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from structlog.contextvars import get_contextvars
 from urllib3 import HTTPConnectionPool, HTTPResponse
+lazy from opentelemetry.instrumentation.urllib3 import RequestInfo, URLLib3Instrumentor
 
 from renamarr.telemetry.fields import operation_attributes, redact
 

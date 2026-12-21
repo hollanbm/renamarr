@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 
 import pytest
 from pytest_mock import MockerFixture
@@ -6,6 +8,38 @@ from pytest_mock import MockerFixture
 from renamarr.telemetry.configuration import TelemetrySettings, create_resource
 
 ENDPOINT = "http://collector.test:4318"
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"OTEL_SDK_DISABLED": "true"},
+        {"OTEL_TRACES_EXPORTER": "none"},
+        {"OTEL_PYTHON_DISABLED_INSTRUMENTATIONS": "urllib3"},
+    ],
+    ids=["sdk-disabled", "logs-only", "http-disabled"],
+)
+def test_unused_http_instrumentation_does_not_load_propagators(
+    settings: dict[str, str],
+) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import main\n"
+                "with main.telemetry(main.TelemetrySettings.from_environment()): pass"
+            ),
+        ],
+        cwd="src",
+        env={
+            **os.environ,
+            "OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT,
+            "OTEL_PROPAGATORS": "unavailable",
+            **settings,
+        },
+        check=True,
+    )
 
 
 def test_invalid_trace_detail_only_matters_when_tracing(mocker: MockerFixture) -> None:
