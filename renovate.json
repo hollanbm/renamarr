@@ -20,7 +20,9 @@
         "uv"
       ],
       "groupName": "uv",
-      "minimumGroupSize": 2
+      "groupSlug": "uv-{{{newVersion}}}",
+      "minimumReleaseAge": "14 days",
+      "minimumGroupSize": 4
     },
     {
       "matchDepNames": ["ty", "astral-sh/ty-pre-commit"],
