@@ -121,8 +121,15 @@ def _request_metadata(
 
 
 def _response_metadata(
-    span: Span, _: HTTPConnectionPool, response: HTTPResponse
+    span: Span, _pool: HTTPConnectionPool, response: HTTPResponse
 ) -> None:
+    if arr_api_call.get() in (
+        ArrOperation.MOVIE_FOLDER,
+        ArrOperation.SERIES_FOLDER,
+        ArrOperation.LIST_COMMANDS,
+    ):
+        # Cache the deferred body for the adapter before the HTTP span ends.
+        _ = response.data
     if response.version:
         major, minor = divmod(response.version, 10)
         span.set_attribute("network.protocol.version", f"{major}.{minor}")

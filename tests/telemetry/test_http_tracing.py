@@ -1,5 +1,6 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from threading import Barrier
 
 import pytest
@@ -78,6 +79,42 @@ def test_unscoped_client_spans_are_discarded(sink: InMemorySpanExporter) -> None
     ):
         pass
     assert not sink.get_finished_spans()
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [ArrOperation.MOVIE_FOLDER, ArrOperation.SERIES_FOLDER, ArrOperation.LIST_COMMANDS],
+)
+def test_compact_trace_includes_body_read_and_preserves_payload(
+    operation: ArrOperation, sink: InMemorySpanExporter, mocker: MockerFixture
+) -> None:
+    clock = mocker.patch("opentelemetry.sdk.trace.time_ns", return_value=1)
+
+    class SlowBody(BytesIO):
+        def read(self, size: int | None = -1, /) -> bytes:
+            clock.return_value += 600_000_000
+            return super().read(size)
+
+    response = urllib3.HTTPResponse(
+        body=SlowBody(b"[]"), preload_content=False, status=200
+    )
+    mocker.patch.object(
+        urllib3.HTTPConnectionPool, "_make_request", return_value=response
+    )
+    with (
+        telemetry(TelemetrySettings(traces=True)) as tracer,
+        phase_span(tracer, ScanPhase.FILE_RENAMES),
+        arr_destination.set("http://arr.test"),
+        arr_api_call.set(operation),
+        urllib3.PoolManager() as client,
+    ):
+        result = client.request(
+            "GET", "http://arr.test" + operation.route, preload_content=False
+        )
+        assert result.data == b"[]"
+    request, phase = sink.get_finished_spans()
+    assert request.end_time == 600_000_001
+    assert phase.attributes and phase.attributes["renamarr.http.total_ms"] == 600
 
 
 def test_compact_trace_summarizes_fast_calls_and_keeps_slow_requests(
