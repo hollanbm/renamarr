@@ -123,13 +123,8 @@ def _request_metadata(
 def _response_metadata(
     span: Span, _pool: HTTPConnectionPool, response: HTTPResponse
 ) -> None:
-    if arr_api_call.get() in (
-        ArrOperation.MOVIE_FOLDER,
-        ArrOperation.SERIES_FOLDER,
-        ArrOperation.LIST_COMMANDS,
-    ):
-        # Cache the deferred body for the adapter before the HTTP span ends.
-        _ = response.data
+    # Both generated clients defer every body read. Cache it before the span ends.
+    _ = response.data
     if response.version:
         major, minor = divmod(response.version, 10)
         span.set_attribute("network.protocol.version", f"{major}.{minor}")
@@ -242,11 +237,13 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
                 if isinstance(value := context.get(key), str):
                     attributes[f"renamarr.{key}"] = redact(value)
             if span.status.status_code == StatusCode.ERROR:
-                attributes["error.type"] = str(
-                    attributes.get(
-                        "http.response.status_code",
-                        attributes.get("http.status_code", "transport_error"),
-                    )
+                status = attributes.get(
+                    "http.response.status_code", attributes.get("http.status_code")
+                )
+                attributes["error.type"] = (
+                    str(status)
+                    if isinstance(status, int) and status >= 400
+                    else "transport_error"
                 )
             name = f"{span.name} {call.route}"
         elif self._excluded:

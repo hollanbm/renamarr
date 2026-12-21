@@ -1,7 +1,9 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from io import BytesIO
 from threading import Barrier
+from uuid import uuid4
 
 import pytest
 import urllib3
@@ -10,6 +12,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind, StatusCode
 from pytest_mock import MockerFixture
 
+from renamarr.adapter_factory import ArrService, create_arr_adapter
 from renamarr.models.media import MediaItem
 from renamarr.models.scan import ScanPhase
 from renamarr.telemetry.configuration import TelemetrySettings, telemetry
@@ -81,12 +84,9 @@ def test_unscoped_client_spans_are_discarded(sink: InMemorySpanExporter) -> None
     assert not sink.get_finished_spans()
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [ArrOperation.MOVIE_FOLDER, ArrOperation.SERIES_FOLDER, ArrOperation.LIST_COMMANDS],
-)
-def test_compact_trace_includes_body_read_and_preserves_payload(
-    operation: ArrOperation, sink: InMemorySpanExporter, mocker: MockerFixture
+@pytest.mark.parametrize("service", ArrService)
+def test_compact_trace_includes_slow_preview_body_download(
+    service: ArrService, sink: InMemorySpanExporter, mocker: MockerFixture
 ) -> None:
     clock = mocker.patch("opentelemetry.sdk.trace.time_ns", return_value=1)
 
@@ -105,16 +105,49 @@ def test_compact_trace_includes_body_read_and_preserves_payload(
         telemetry(TelemetrySettings(traces=True)) as tracer,
         phase_span(tracer, ScanPhase.FILE_RENAMES),
         arr_destination.set("http://arr.test"),
-        arr_api_call.set(operation),
-        urllib3.PoolManager() as client,
+        closing(
+            create_arr_adapter(service, arr_destination.get(), uuid4().hex)
+        ) as adapter,
     ):
-        result = client.request(
-            "GET", "http://arr.test" + operation.route, preload_content=False
+        assert (
+            adapter.get_file_rename_candidate(MediaItem(1, "Sample", "/sample")) is None
         )
-        assert result.data == b"[]"
     request, phase = sink.get_finished_spans()
+    assert request.name == "GET /api/v3/rename"
     assert request.end_time == 600_000_001
     assert phase.attributes and phase.attributes["renamarr.http.total_ms"] == 600
+    assert phase.attributes["renamarr.http.slow"] == 1
+
+
+def test_incomplete_body_is_a_transport_error_after_successful_headers(
+    sink: InMemorySpanExporter, mocker: MockerFixture
+) -> None:
+    body = BytesIO()
+    mocker.patch.object(body, "read", side_effect=OSError("private"))
+    mocker.patch.object(
+        urllib3.HTTPConnectionPool,
+        "_make_request",
+        return_value=urllib3.HTTPResponse(body=body, preload_content=False, status=200),
+    )
+    with (
+        telemetry(TelemetrySettings(traces=True)) as tracer,
+        phase_span(tracer, ScanPhase.DISCOVERY),
+        arr_destination.set("http://arr.test"),
+        closing(
+            create_arr_adapter(ArrService.SONARR, arr_destination.get(), uuid4().hex)
+        ) as adapter,
+        pytest.raises(urllib3.exceptions.ProtocolError),
+    ):
+        adapter.list_media_items()
+    request, phase = sink.get_finished_spans()
+    assert request.status.status_code == StatusCode.ERROR
+    assert request.attributes and request.attributes["error.type"] == "transport_error"
+    assert (
+        request.attributes.get("http.response.status_code")
+        or request.attributes["http.status_code"]
+    ) == 200
+    assert not request.events and not request.status.description
+    assert phase.attributes and phase.attributes["renamarr.http.failed"] == 1
 
 
 def test_compact_trace_summarizes_fast_calls_and_keeps_slow_requests(
