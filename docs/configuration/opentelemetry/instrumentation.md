@@ -14,7 +14,9 @@ Renamarr reads a comma-separated list, ignores case and surrounding whitespace, 
 | `renamarr_polling` | The `renamarr.command.wait` span for each command                       | Individual status requests can still appear as HTTP spans.                             |
 | `urllib3`          | HTTP spans, phase HTTP summaries and trace header injection by Renamarr | Scan, phase, wait and full-mode item spans remain available.                           |
 
-By default, Renamarr instruments urllib3 calls to the active Sonarr or Radarr instance. Requests carry trace context even when compact mode omits a fast read. Excluding the `http` field category also leaves this propagation enabled.
+With tracing enabled, Renamarr instruments urllib3 calls to the active Sonarr or Radarr instance by default. Requests carry trace context even when compact mode omits a fast read. Excluding the `http` field category also leaves this propagation enabled.
+
+Renamarr skips HTTP instrumentation and its propagator settings when you disable `urllib3`, turn off tracing or set `OTEL_SDK_DISABLED=true`.
 
 ## Keep only scan and phase spans
 

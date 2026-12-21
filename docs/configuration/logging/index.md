@@ -13,6 +13,8 @@ Renamarr writes to stdout by default. Follow a running container with `docker co
 
 A completed scan logs `Finished Renamarr successfully` at `INFO` or `Finished Renamarr with failures` at `ERROR`. Check `items_found` and `failure_count`, then look at the [phase totals](output-formats.md#scan-totals) to see where work failed or was skipped. A scan that finds no items also reports a failure.
 
+For individual failures, look for `Arr operation failed` and read the local `phase` and `error` fields. [Update any alerts](output-formats.md#update-failure-alerts) that match the reason in the message.
+
 ## Output formats
 
 Use `LOG_FORMAT` to choose the format for stdout and files. Set `LOG_FILE_FORMAT` to override it for files only.

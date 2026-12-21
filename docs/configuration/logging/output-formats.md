@@ -42,14 +42,34 @@ service=sonarr instance=shows level=info timestamp=2026-12-19T04:50:34.555191Z m
 
 JSON and logfmt emit one record per line, including when a message or traceback contains line breaks. Logfmt escapes carriage returns, tabs, and other non-space whitespace so they stay within a field. Both formats omit unavailable context and disable terminal colors.
 
-| Fields                          | When included                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------ |
-| `timestamp`, `level`, `message` | Every record. Timestamps use ISO 8601 with a UTC offset. Levels are lowercase. |
-| `service`, `instance`, `item`   | When the service, instance name, or individual item title is available.        |
-| `module`, `func_name`, `lineno` | Every record when `LOG_LEVEL=DEBUG`.                                           |
-| `exception`                     | Records with an attached exception. Tracebacks omit local variable values.     |
+| Fields                          | When included                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `timestamp`, `level`, `message` | Every record. Timestamps use ISO 8601 with a UTC offset. Levels are lowercase.                   |
+| `service`, `instance`, `item`   | When the service, instance name, or individual item title is available.                          |
+| `phase`                         | Arr operation failures. Values are `analysis`, `discovery`, `file_renames` and `folder_renames`. |
+| `error`                         | The reason an Arr operation failed. Some startup and file access errors also use this field.     |
+| `module`, `func_name`, `lineno` | Every record when `LOG_LEVEL=DEBUG`.                                                             |
+| `exception`                     | Records with an attached exception. Tracebacks omit local variable values.                       |
 
 With [OpenTelemetry tracing](../opentelemetry/index.md#traces-and-logs) enabled, local records inside a span also carry `trace_id` and `span_id`. Local format settings do not change the OTLP export.
+
+## Update failure alerts
+
+Arr operation failures now use the fixed message `Arr operation failed` in every local format, **even with OpenTelemetry off**. If a parser or alert matches a specific reason in `message`, move that match to `error`. Use `phase` to narrow it to a scan step.
+
+**Before** (selected JSON fields for an empty library)
+
+```json
+{"phase": "discovery", "message": "Media library is empty"}
+```
+
+**After** (same failure)
+
+```json
+{"phase": "discovery", "error": "Media library is empty", "message": "Arr operation failed"}
+```
+
+[OTLP logs](../opentelemetry/trace-exclusions.md#logs-and-resources) carry the fixed message and `renamarr.phase`. Check stdout or the instance file for the detailed reason.
 
 ## Scan totals
 

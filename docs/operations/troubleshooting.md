@@ -4,7 +4,7 @@
 
 Check Radarr's logs for filename collisions or file access errors. Radarr can report a completed command even if some files did not move. Renamarr [checks each item again](../features/file-renaming.md#how-success-is-measured) and leaves unresolved files intact for the next run.
 
-Look for messages such as `file ID [10200] still needs renaming` or `file IDs [10200, 10201] still need renaming`. These identify Radarr movie files or Sonarr episode files. Give multiple files for a movie distinct target names. If a target exists, resolve the duplicate or adjust the service's naming rules.
+In [local logs](../configuration/logging/output-formats.md#update-failure-alerts), look for `Arr operation failed` with `phase=file_renames`. The `error` field can include `file ID [10200] still needs renaming` or `file IDs [10200, 10201] still need renaming`. These identify Radarr movie files or Sonarr episode files. Give multiple files for a movie distinct target names. If a target exists, resolve the duplicate or adjust the service's naming rules.
 
 ## Folder renames were skipped
 

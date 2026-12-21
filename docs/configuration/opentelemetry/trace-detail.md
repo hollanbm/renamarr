@@ -50,6 +50,8 @@ Full mode can generate thousands of spans per scan. Remove `RENAMARR_TRACE_DETAI
 
 ## Reading a trace
 
+- **HTTP timing** includes the full response body download when measuring against the 500 ms threshold. JSON parsing happens after the HTTP span ends.
 - **HTTP summaries** include all instrumented requests in a phase, including polls and fast reads. Both examples above count five requests. Inspect `renamarr.http.requests`, `renamarr.http.failed`, and `renamarr.http.slow` for counts. The fields `renamarr.http.total_ms` and `renamarr.http.max_ms` show cumulative request time and the longest request.
-- **HTTP spans** in compact mode show writes, failed requests, and calls taking at least 500 ms. Use `renamarr.service`, `renamarr.instance`, `renamarr.operation`, and `url.template` to identify a call. For example, `GET /api/v3/command/{id}` has the operation `command_status`. Errors include the HTTP status code or `transport_error` when no response was received.
+- **HTTP spans** identify each call by `renamarr.service`, `renamarr.instance`, `renamarr.operation` and `url.template`. For example, `GET /api/v3/command/{id}` has the operation `command_status`.
+- **HTTP failures** set `error.type` to the HTTP error status code or `transport_error`. A body download can fail after the server sends `200 OK` headers. That request counts as a failure and appears in compact mode with `error.type=transport_error`.
 - **Command waits** include the initial lookup, subsequent polls, and sleep intervals. Each `renamarr.command.wait` records `renamarr.command` and `renamarr.poll_attempts`, including failed lookups. Check `renamarr.failure_reason` for `timeout`, `unsuccessful`, or `lookup_failed`.
