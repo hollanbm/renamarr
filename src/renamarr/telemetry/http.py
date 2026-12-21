@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from enum import Enum
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.attributes import BoundedAttributes
+from opentelemetry.sdk.trace import ReadableSpan, SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from structlog.contextvars import get_contextvars
@@ -197,9 +198,15 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
     """Restrict automatic client spans to operational data before queueing."""
 
     def __init__(
-        self, exporter: SpanExporter, *, full_trace: bool, excluded: frozenset[str]
+        self,
+        exporter: SpanExporter,
+        *,
+        limits: SpanLimits,
+        full_trace: bool,
+        excluded: frozenset[str],
     ) -> None:
         super().__init__(exporter)
+        self._limits = limits
         self._full_trace = full_trace
         self._excluded = excluded
 
@@ -259,7 +266,11 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
                 context=span.context,
                 parent=span.parent,
                 resource=span.resource,
-                attributes=attributes,
+                attributes=BoundedAttributes(
+                    maxlen=self._limits.max_span_attributes,
+                    attributes=attributes,
+                    max_value_len=self._limits.max_span_attribute_length,
+                ),
                 kind=span.kind,
                 status=Status(span.status.status_code),
                 start_time=span.start_time,

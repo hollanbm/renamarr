@@ -12,7 +12,7 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
 from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import OTELResourceDetector, Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import SpanLimits, TracerProvider
 from opentelemetry.trace import NoOpTracer, Tracer
 
 from renamarr.telemetry.fields import excluded_fields
@@ -159,11 +159,15 @@ def telemetry(settings: TelemetrySettings) -> Generator[Tracer]:
         try:
             resource = create_resource()
             if settings.traces:
-                traces = TracerProvider(resource=resource, shutdown_on_exit=False)
+                limits = SpanLimits()
+                traces = TracerProvider(
+                    resource=resource, span_limits=limits, shutdown_on_exit=False
+                )
                 cleanup.callback(_shutdown, traces)
                 traces.add_span_processor(
                     RenamarrSpanProcessor(
                         OTLPSpanExporter(),
+                        limits=limits,
                         full_trace=settings.full_trace,
                         excluded=settings.excluded_trace_fields,
                     )

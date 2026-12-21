@@ -150,6 +150,33 @@ def test_incomplete_body_is_a_transport_error_after_successful_headers(
     assert phase.attributes and phase.attributes["renamarr.http.failed"] == 1
 
 
+@pytest.mark.parametrize("limit", [3, 128])
+def test_http_enrichment_respects_sdk_attribute_limits(
+    limit: int, sink: InMemorySpanExporter, mocker: MockerFixture
+) -> None:
+    mocker.patch.dict(
+        os.environ,
+        OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT=str(limit),
+        OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT="12",
+    )
+    item = MediaItem(1, "Sample Movie Title", "/media/Sample Movie Title")
+    with (
+        telemetry(TelemetrySettings(traces=True, full_trace=True)) as tracer,
+        arr_destination.set("http://arr.test"),
+        item_span(tracer, "file_preview", item),
+        arr_api_call.set(ArrOperation.FILE_PREVIEW),
+        tracer.start_as_current_span("GET", kind=SpanKind.CLIENT),
+    ):
+        pass
+    request, parent = sink.get_finished_spans()
+    assert request.attributes and len(request.attributes) <= limit
+    if limit == 128:
+        assert parent.attributes
+        for field in ("renamarr.media.title", "renamarr.media.path"):
+            assert request.attributes[field] == parent.attributes[field]
+            assert len(str(request.attributes[field])) == 12
+
+
 def test_compact_trace_summarizes_fast_calls_and_keeps_slow_requests(
     sink: InMemorySpanExporter,
 ) -> None:
