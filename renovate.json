@@ -86,7 +86,7 @@
     },
     {
       "customType": "regex",
-      "managerFilePatterns": ["/^docs\/local-development\\.md$/"],
+      "managerFilePatterns": ["/^docs\/local-development/index\\.md$/"],
       "matchStrings": [
         "\\[Hadolint (?<currentValue>\\d+\\.\\d+\\.\\d+)\\]\\(https://github\\.com/hadolint/hadolint/releases/tag/v\\d+\\.\\d+\\.\\d+\\)"
       ],

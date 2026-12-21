@@ -1,6 +1,6 @@
 # Configuration
 
-Renamarr reads `config/config.yml` relative to `CONFIG_DIR` at startup. The supplied Compose files mount it read-only at `/config/config.yml`. For [local development](../local-development.md), the repository root is the base directory.
+Renamarr reads `config/config.yml` relative to `CONFIG_DIR` at startup. The supplied Compose files mount it read-only at `/config/config.yml`. For [local development](../local-development/running-locally.md#python-dotenv), the repository root is the base directory.
 
 Start with one instance and add only the options you need. Replace the example URL and key before starting the container.
 

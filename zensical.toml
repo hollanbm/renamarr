@@ -45,7 +45,12 @@ nav = [
     "operations/health-checks.md",
     "operations/troubleshooting.md",
   ] },
-  "local-development.md",
+  { "Local development" = [
+    "local-development/index.md",
+    "local-development/running-locally.md",
+    "local-development/writing-documentation.md",
+    "local-development/testing-the-site.md",
+  ] },
 ]
 
 [project.theme]

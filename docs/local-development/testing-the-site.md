@@ -1,0 +1,44 @@
+# Testing the site
+
+Run the full documentation suite from the repository root. It [builds both channels](writing-documentation.md#preview-and-build) and tests them in Chromium, Firefox and WebKit.
+
+```shell
+mise run docs-test
+```
+
+Pre-commit runs `mise run docs-test` when you stage changes under `docs/`, `example/`, `overrides/` or `tests/docs/`, or edit `zensical.toml` or `scripts/build-docs.sh`.
+
+The first test run downloads the three browsers. Each of three pytest workers serves a copy of the site on a temporary loopback port. Browser tests use fresh contexts and block external requests. No running Renamarr instance or credentials are needed. The application tests run separately.
+
+The suite checks links, anchors, navigation, search indexes, channel switches and metadata across both builds. It exercises keyboard and pointer interactions and checks overflow at desktop, tablet and phone widths in all three engines. Chromium also checks clipboard contents, runs automated accessibility checks in both themes and compares screenshots of the preview home and Instances pages.
+
+## Rerun a single test
+
+Once both builds and the browsers are available, use a test name and browser to narrow the run. This example checks keyboard navigation in Firefox.
+
+```shell
+uv run --locked --isolated --only-group docs-test pytest tests/docs -k keyboard --browser firefox
+```
+
+## Inspect failures
+
+CI tests the assembled site before uploading it to Pages. It sends the Playwright JUnit report to Codecov Test Analytics even when tests fail. These results do not affect Python code coverage.
+
+Find the report at `output/playwright/junit.xml` or download the artifact named `docs-tests-<run_id>-<run_attempt>` from the workflow run within seven days. Failed browser tests retain traces, videos and screenshots. To inspect a trace, run `uv run --locked --isolated --only-group docs-test playwright show-trace` and open the corresponding `trace.zip`.
+
+## Reviewing visual changes
+
+Keep `tests/docs/snapshots/` in Git. Its four PNGs define the expected Chromium layouts for the desktop home page and mobile Instances page in light and dark modes. Local tests and CI compare against the same files. Generated reports, screenshots and traces belong in `output/playwright/`, which Git ignores.
+
+On failure, compare `expected.png`, `actual.png` and `difference.png` under `output/playwright/results/` before updating anything. A new navigation link can shift the home page sidebar even when the page text stays the same. If the change is unexpected, investigate the layout first. If only CI fails, compare its artifacts and try reproducing with the same operating system and browser version as CI.
+
+Snapshots use bundled Roboto, hide the platform scrollbar and replace the changing preview revision. The check compares average colors in 8 × 8 pixel tiles. It flags a change when more than 0.25% of tiles differ by more than 24 in any RGB channel.
+
+For an intentional change, rebuild the preview and regenerate only the affected baselines. This example updates both home page themes. Replace `home` with `instances` for the mobile page.
+
+```shell
+mise run docs-preview
+UPDATE_DOCS_SNAPSHOTS=1 uv run --locked --isolated --only-group docs-test pytest tests/docs/test_docs_visual.py -k home --browser chromium
+```
+
+Review each changed PNG, then run `mise run docs-test` with `UPDATE_DOCS_SNAPSHOTS` unset. The update command overwrites the selected baselines before comparing them, so a passing update alone cannot validate the change. Commit the reviewed PNGs alongside the change that caused them. CI never updates the references.
