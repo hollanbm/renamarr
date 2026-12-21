@@ -2,8 +2,10 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Protocol
+from uuid import uuid4
 
 import pytest
+from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from pyconfigparser import Config, ConfigFileNotFoundError, configparser
 from pytest_mock import MockerFixture
 from schedule import Job, clear, get_jobs
@@ -18,6 +20,7 @@ from renamarr.logging_config import LoggingConfigurator
 from renamarr.models.command import CommandPollingSettings
 from renamarr.models.media import MediaItem
 from renamarr.protocols import ArrAdapter
+from renamarr.telemetry.fields import arr_api_key
 
 # disable config caching
 configparser.hold_an_instance = False
@@ -33,6 +36,7 @@ class _RenamarrConfig(Protocol):
     hourly_job: bool
     analyze_files: bool
     rename_folders: bool
+    log_to_file: bool
     schedule: _ScheduleConfig
     command_polling: CommandPollingSettings
 
@@ -102,6 +106,57 @@ class TestMain:
                 and event["instance"] == _service_config(config, service).name
                 for event in events
             )
+
+    def test_otlp_redacts_instance_credentials_during_setup_and_scheduled_scans(
+        self,
+        config: Config,
+        tmp_path: Path,
+        restore_default_logger: None,
+        mocker: MockerFixture,
+    ) -> None:
+        active = _service_config(config, "sonarr")
+        disabled = _service_config(config, "sonarr", 1)
+        active.api_key, disabled.api_key = uuid4().hex, uuid4().hex
+        active.name = f"shows-{active.api_key}"
+        disabled.name = f"https://{uuid4().hex}@arr.test/{disabled.api_key}"
+        active.renamarr.enabled = True
+        active.renamarr.log_to_file = True
+        mocker.patch.dict(
+            os.environ,
+            {
+                "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://collector.test/v1/logs",
+                "LOG_DIR": str(tmp_path),
+            },
+            clear=True,
+        )
+        mocker.patch("main.load_dotenv")
+        mocker.patch("main.configparser.get_config", return_value=config)
+        mocker.patch(
+            "renamarr.logging_config.TimedRotatingFileHandler", side_effect=OSError
+        )
+        self.logging_configurator_factory.return_value = LoggingConfigurator()
+        self.scheduler_loop.side_effect = lambda: get_jobs()[0].run()
+        mocker.patch("main.create_arr_adapter", side_effect=RuntimeError)
+        sink = InMemoryLogRecordExporter()
+        mocker.patch(
+            "renamarr.telemetry.configuration.OTLPLogExporter", return_value=sink
+        )
+
+        Main().start()
+
+        assert not arr_api_key.get()
+        assert [
+            entry.log_record.attributes["renamarr.instance"]
+            for entry in sink.get_finished_logs()
+            if entry.log_record.attributes
+            and entry.log_record.attributes["renamarr.service"] == "sonarr"
+        ] == [
+            "shows-[REDACTED]",
+            "shows-[REDACTED]",
+            "https://[REDACTED]@arr.test/[REDACTED]",
+            "https://[REDACTED]@arr.test/[REDACTED]",
+            "shows-[REDACTED]",
+        ]
 
     def test_start_uses_config_dir_env_var(self, config_dir, mocker) -> None:
         config = configparser.get_config(

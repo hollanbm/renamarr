@@ -210,23 +210,25 @@ class Main:
         for service, configs in service_configs:
             instance_config: _ArrInstanceConfig
             for instance_config in configs:
-                if instance_config.renamarr.enabled:
+                with (
+                    arr_api_key.set(instance_config.api_key),
+                    bound_contextvars(
+                        service=service.value, instance=instance_config.name
+                    ),
+                ):
+                    if not instance_config.renamarr.enabled:
+                        logger.warning(
+                            "Possible config error? -- No jobs configured for current instance"
+                        )
+                        logger.warning(
+                            "Please see example config for comparison -- https://github.com/hollanbm/renamarr/blob/main/example/config.yml.example"
+                        )
+                        continue
                     if instance_config.renamarr.log_to_file:
                         self._logging_configurator.configure_instance_file(
                             service.value, instance_config.name
                         )
-                    self.__schedule_renamarr(service, instance_config)
-                    continue
-
-                with bound_contextvars(
-                    service=service.value, instance=instance_config.name
-                ):
-                    logger.warning(
-                        "Possible config error? -- No jobs configured for current instance"
-                    )
-                    logger.warning(
-                        "Please see example config for comparison -- https://github.com/hollanbm/renamarr/blob/main/example/config.yml.example"
-                    )
+                self.__schedule_renamarr(service, instance_config)
 
         if schedule.get_jobs():
             self._run_scheduler_forever()

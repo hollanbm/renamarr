@@ -5,6 +5,8 @@ from opentelemetry.logs import Logger, SeverityNumber
 from opentelemetry.trace import format_span_id, format_trace_id, get_current_span
 from structlog.typing import EventDict, WrappedLogger
 
+from renamarr.telemetry.fields import redact
+
 _SEVERITY = {
     logging.DEBUG: SeverityNumber.DEBUG,
     logging.INFO: SeverityNumber.INFO,
@@ -35,7 +37,7 @@ _FIELDS.update(
 def operational_attributes(fields: Mapping[str, object]) -> dict[str, str | int]:
     """Select only operational context and counters for OTLP logs and spans."""
     return {
-        _FIELDS[key]: value
+        _FIELDS[key]: redact(value) if isinstance(value, str) else value
         for key, value in fields.items()
         if key in _FIELDS and isinstance(value, (str, int))
     }
