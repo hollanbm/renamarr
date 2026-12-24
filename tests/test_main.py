@@ -33,7 +33,6 @@ class _ScheduleConfig(Protocol):
 
 class _RenamarrConfig(Protocol):
     enabled: bool
-    hourly_job: bool
     analyze_files: bool
     rename_folders: bool
     log_to_file: bool
@@ -311,9 +310,22 @@ radarr:
                 "exactly one",
             ),
             ("api_key: [synthetic-hidden", None, "syntax"),
+            (
+                "api_key: synthetic-hidden\n    renamarr: {hourly_job: false}",
+                None,
+                "renamarr.hourly_job is unsupported. Use renamarr.schedule.enabled",
+            ),
+            (
+                (
+                    "api_key: synthetic-hidden\n    renamarr: "
+                    "{hourly_job: true, schedule: {enabled: false}}"
+                ),
+                None,
+                "renamarr.hourly_job is unsupported. Use renamarr.schedule.enabled",
+            ),
         ],
     )
-    def test_invalid_credentials_stop_all_jobs_without_logging_config(
+    def test_invalid_config_stops_all_jobs_without_logging_config(
         self,
         tmp_path: Path,
         mocker: MockerFixture,
@@ -478,7 +490,6 @@ radarr:
     ) -> None:
         service_config = _service_config(config, "sonarr")
         service_config.renamarr.enabled = True
-        service_config.renamarr.hourly_job = True
         mocker.patch("pyconfigparser.configparser.get_config", return_value=config)
         error = RuntimeError(f"{failure_source} failed")
         adapter = mocker.Mock(spec=ArrAdapter)
@@ -503,12 +514,6 @@ radarr:
         assert failure["exc_info"]
         expected_close_count = 0 if failure_source == "adapter_creation" else 1
         assert adapter.close.call_count == expected_close_count
-        deprecation_warnings = [
-            event
-            for event in events
-            if "renamarr.hourly_job is deprecated" in event["event"]
-        ]
-        assert len(deprecation_warnings) == 2
         every.assert_called_once_with(
             service_config.renamarr.schedule.interval.total_minutes
         )
@@ -670,35 +675,6 @@ radarr:
         assert jobs[0].interval == 60
         assert jobs[0].unit == "minutes"
         self.scheduler_loop.assert_called_once_with()
-
-    @pytest.mark.parametrize("service", ["sonarr", "radarr"])
-    def test_deprecated_hourly_job_warns_before_and_after_renamarr_job(
-        self, config, service: str, events: list[EventDict], mocker
-    ) -> None:
-        service_config = getattr(config, service)[0]
-        service_config.renamarr.enabled = True
-        service_config.renamarr.hourly_job = True
-        mocker.patch("pyconfigparser.configparser.get_config").return_value = config
-        mocker.patch.object(Job, "do")
-        mocker.patch("main.create_arr_adapter")
-        renamarr = mocker.patch("main.Renamarr")
-        warning_message = (
-            "renamarr.hourly_job is deprecated; use renamarr.schedule.enabled "
-            "instead. Remove renamarr.hourly_job after migrating the schedule "
-            "configuration."
-        )
-        renamarr.return_value.scan.side_effect = lambda: events.append(
-            {"event": "scan"}
-        )
-
-        Main().start()
-
-        renamarr.return_value.scan.assert_called_once_with()
-        assert [
-            event["event"]
-            for event in events
-            if event["event"] in (warning_message, "scan")
-        ] == [warning_message, "scan", warning_message]
 
     def test_config_file_not_found_error(self, events: list[EventDict], mocker) -> None:
         exception = ConfigFileNotFoundError("BOOM!")

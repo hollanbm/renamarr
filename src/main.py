@@ -31,11 +31,6 @@ from renamarr.telemetry.tracing import mark_exception, record_scan
 
 logger = get_logger("renamarr.main")
 
-_DEPRECATED_HOURLY_JOB_WARNING: str = (
-    "renamarr.hourly_job is deprecated; use renamarr.schedule.enabled instead. "
-    "Remove renamarr.hourly_job after migrating the schedule configuration."
-)
-
 
 class _ScheduleConfig(Protocol):
     enabled: bool
@@ -116,9 +111,6 @@ class Main:
                 set_status_on_exception=False,
             ) as span,
         ):
-            uses_deprecated_hourly_job = hasattr(config.renamarr, "hourly_job")
-            if uses_deprecated_hourly_job:
-                logger.warning(_DEPRECATED_HOURLY_JOB_WARNING)
             try:
                 adapter = create_arr_adapter(
                     service=service,
@@ -143,9 +135,6 @@ class Main:
             except Exception as error:
                 mark_exception(span, error)
                 logger.exception("Unexpected failure while running Renamarr")
-            finally:
-                if uses_deprecated_hourly_job:
-                    logger.warning(_DEPRECATED_HOURLY_JOB_WARNING)
 
     def __schedule_renamarr(
         self, service: ArrService, config: _ArrInstanceConfig

@@ -76,11 +76,6 @@
           "type": "boolean",
           "default": false
         },
-        "hourly_job": {
-          "description": "Deprecated. Use schedule.enabled, which takes precedence.",
-          "deprecated": true,
-          "type": "boolean"
-        },
         "schedule": { "$ref": "#/definitions/schedule" },
         "command_polling": { "$ref": "#/definitions/command_polling" }
       }
