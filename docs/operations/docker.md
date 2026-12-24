@@ -10,7 +10,7 @@
 
 Tags ending in `-dev` are for troubleshooting. Publishing a prerelease leaves `latest` and `latest-dev` unchanged.
 
-The release guides pin the release image. Preview guides use `main`. **5.1.0 ignores `RENAMARR_DRY_RUN`.** Upgrade to a build with [dry-run support](../getting-started/installation.md#how-dry-runs-work) before previewing.
+The release guides pin the matching release image. The repository and preview examples use `main`. Before starting a [dry run](../getting-started/installation.md#how-dry-runs-work), pull the image shown in your Compose file. Older images can ignore `RENAMARR_DRY_RUN` and rename files immediately.
 
 ## Read-only root filesystem
 

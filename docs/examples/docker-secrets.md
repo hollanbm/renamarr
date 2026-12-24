@@ -24,10 +24,10 @@ If you use only one service, remove the unused instance from `config.yml` and it
 
 ## Check the connection
 
-Use an image with [dry-run support](../getting-started/installation.md#how-dry-runs-work). **5.1.0 ignores the flag.** Start Renamarr and check that each library completes its preview.
+Pull the example image to ensure it supports [dry runs](../getting-started/installation.md#how-dry-runs-work). Start Renamarr and check that each library completes its preview.
 
 ```shell
-docker compose up -d
+docker compose up -d --pull always
 docker compose logs -f renamarr
 ```
 

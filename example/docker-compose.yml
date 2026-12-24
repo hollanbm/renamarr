@@ -1,7 +1,7 @@
 services:
   renamarr:
     container_name: renamarr
-    image: ghcr.io/hollanbm/renamarr:5.2.0
+    image: ghcr.io/hollanbm/renamarr:main
     environment:
       RENAMARR_DRY_RUN: 'true'
     read_only: true

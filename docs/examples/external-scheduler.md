@@ -20,10 +20,10 @@ Keep automatic restarts disabled so Docker leaves the job stopped after it finis
 
 ## Try one run
 
-Use an image with [dry-run support](../getting-started/installation.md#how-dry-runs-work). **5.1.0 ignores the flag.** Run this command in the directory containing both files.
+From the directory containing both files, pull the example image and run a single [dry run](../getting-started/installation.md#how-dry-runs-work).
 
 ```shell
-docker compose run --rm renamarr
+docker compose run --rm --pull always renamarr
 ```
 
 Check for `Dry run complete` for each library.

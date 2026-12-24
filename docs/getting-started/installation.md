@@ -2,7 +2,7 @@
 
 Preview file and folder names before applying changes. You need a running Sonarr or Radarr instance that the container can reach. Jobs start immediately and repeat hourly by default.
 
-> **Upgrade before relying on dry runs.** Renamarr 5.1.0 ignores `RENAMARR_DRY_RUN` and can change your library immediately. Dry-run support targets 5.2.0. While that release is pending, use a [local build](../local-development/running-locally.md#build-a-container-image) containing this change or a preview image known to include it. Never substitute an older image if the pull fails.
+> **Use the image shown in the Compose file.** Older images can ignore `RENAMARR_DRY_RUN` and rename files immediately. If the pull fails, avoid falling back to a cached image.
 
 ## Configure your libraries
 
@@ -27,7 +27,7 @@ For other setups, see the [complete examples](../examples/index.md) for [externa
 ## Start and check the first run
 
 ```shell
-docker compose up -d
+docker compose up -d --pull always
 docker compose logs -f renamarr
 ```
 
