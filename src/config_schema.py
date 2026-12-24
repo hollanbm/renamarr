@@ -47,27 +47,6 @@ COMMAND_POLLING_SCHEMA = And(
 )
 
 
-def _migrate_hourly_job(renamarr_config: object) -> object:
-    """Map the deprecated hourly job option to the replacement schedule option.
-
-    The deprecated field is retained for runtime warnings. Its value supplies
-    ``schedule.enabled`` only when the replacement option is not explicitly set.
-    """
-    if not isinstance(renamarr_config, dict) or "hourly_job" not in renamarr_config:
-        return renamarr_config
-
-    migrated_config = renamarr_config.copy()
-    hourly_job = migrated_config["hourly_job"]
-    if "schedule" not in migrated_config:
-        migrated_config["schedule"] = {"enabled": hourly_job}
-    elif (
-        isinstance(schedule := migrated_config["schedule"], dict)
-        and "enabled" not in schedule
-    ):
-        migrated_config["schedule"] = schedule | {"enabled": hourly_job}
-    return migrated_config
-
-
 SCHEDULE_SCHEMA = And(
     {
         Optional("enabled", default=True): bool,
@@ -107,11 +86,14 @@ def _renamarr_defaults() -> dict[str, object]:
 
 
 RENAMARR_SCHEMA = And(
-    Use(_migrate_hourly_job),
+    dict,
+    And(
+        lambda value: "hourly_job" not in value,
+        error="renamarr.hourly_job is unsupported. Use renamarr.schedule.enabled instead.",
+    ),
     Schema(
         {
             Optional("enabled", default=False): bool,
-            Optional("hourly_job"): bool,
             Optional("analyze_files", default=False): bool,
             Optional("rename_folders", default=False): bool,
             Optional("log_to_file", default=False): bool,

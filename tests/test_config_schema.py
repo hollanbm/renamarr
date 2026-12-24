@@ -1,6 +1,5 @@
 import pytest
 from schema import Schema, SchemaError
-from structlog.typing import EventDict
 
 from config_schema import CONFIG_SCHEMA
 from interval import Interval
@@ -240,10 +239,6 @@ def test_extra_service_and_nested_keys_are_ignored() -> None:
         pytest.param({"rename_folders": "true"}, id="rename-folders"),
         pytest.param({"log_to_file": "true"}, id="log-to-file"),
         pytest.param(
-            {"hourly_job": "true", "schedule": {"enabled": False}},
-            id="deprecated-hourly-job",
-        ),
-        pytest.param(
             {"schedule": {"enabled": "true"}},
             id="schedule-enabled",
         ),
@@ -305,67 +300,10 @@ def test_disabled_schedule_accepts_zero_interval(service: str) -> None:
 
 
 @pytest.mark.parametrize("service", ["sonarr", "radarr"])
-@pytest.mark.parametrize("hourly_job", [True, False])
-def test_deprecated_hourly_job_sets_schedule_enabled_without_parse_warning(
-    service: str, hourly_job: bool, events: list[EventDict]
-) -> None:
-    instance_config: dict[str, object] = minimal_instance_config() | {
-        "renamarr": {"hourly_job": hourly_job}
-    }
-
-    validated = validate_config({service: [instance_config]})
-
-    assert _renamarr_config(validated, service)["hourly_job"] is hourly_job
-    assert _schedule_config(validated, service)["enabled"] is hourly_job
-    assert not any(event["log_level"] == "warning" for event in events)
-
-
-@pytest.mark.parametrize("service", ["sonarr", "radarr"])
-def test_deprecated_hourly_job_sets_enabled_on_custom_schedule(
-    service: str,
-) -> None:
-    instance_config: dict[str, object] = minimal_instance_config() | {
-        "renamarr": {
-            "hourly_job": False,
-            "schedule": {"interval": {"minutes": 30}},
-        }
-    }
-
-    validated = validate_config({service: [instance_config]})
-
-    assert _schedule_config(validated, service) == {
-        "enabled": False,
-        "interval": Interval(days=0, hours=0, minutes=30),
-    }
-
-
-@pytest.mark.parametrize("service", ["sonarr", "radarr"])
-@pytest.mark.parametrize(
-    ("hourly_job", "schedule_enabled"),
-    [(False, True), (True, False)],
-)
-def test_schedule_enabled_takes_precedence_over_deprecated_hourly_job(
-    service: str, hourly_job: bool, schedule_enabled: bool
-) -> None:
-    instance_config: dict[str, object] = minimal_instance_config() | {
-        "renamarr": {
-            "hourly_job": hourly_job,
-            "schedule": {"enabled": schedule_enabled},
-        }
-    }
-
-    validated = validate_config({service: [instance_config]})
-
-    assert _schedule_config(validated, service)["enabled"] is schedule_enabled
-
-
-@pytest.mark.parametrize("service", ["sonarr", "radarr"])
 @pytest.mark.parametrize("schedule", [None, "hourly"])
-def test_deprecated_hourly_job_does_not_hide_invalid_schedule(
-    service: str, schedule: object
-) -> None:
+def test_schedule_rejects_non_mapping_values(service: str, schedule: object) -> None:
     instance_config: dict[str, object] = minimal_instance_config() | {
-        "renamarr": {"hourly_job": True, "schedule": schedule}
+        "renamarr": {"schedule": schedule}
     }
 
     with pytest.raises(SchemaError):

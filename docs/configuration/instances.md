@@ -25,4 +25,3 @@ Set these under each instance's `renamarr` key.
 | `log_to_file`     | Boolean | `false`                               | Write [per-instance log files](logging/file-logging.md) in addition to stdout.     |
 | `schedule`        | Mapping | Hourly                                | [Repeat the job](scheduling.md) or run once.                                       |
 | `command_polling` | Mapping | Every 3 seconds for up to 120 seconds | [Wait for commands](command-polling.md) to finish.                                 |
-| `hourly_job`      | Boolean | Unset                                 | Deprecated alias for `schedule.enabled`. An explicit `schedule.enabled` wins.      |

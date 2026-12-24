@@ -13,7 +13,6 @@ sonarr:
       rename_folders: false   # Include series or movie folders.
       log_to_file: false      # Also write to LOG_DIR/sonarr/tv.log.
 
-      # Deprecated hourly_job applies only if schedule.enabled is absent.
       schedule:
         enabled: true         # Set to false to run this job only once.
         # Omitted or empty interval means one hour. Otherwise missing units are zero.

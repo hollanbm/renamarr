@@ -2,6 +2,8 @@
 
 Every enabled job runs at startup. The process stays alive as long as any job has a recurring schedule. To exit after the initial run, disable scheduling on every enabled job.
 
+Renamarr rejects configurations that contain `renamarr.hourly_job`. Move its value to `renamarr.schedule.enabled`. If both settings are present, keep `schedule.enabled` and remove `hourly_job`.
+
 ## Set an interval
 
 This example runs a job every 90 minutes. Place the `renamarr` mapping inside a Sonarr or Radarr instance.
@@ -34,4 +36,4 @@ renamarr:
     enabled: false
 ```
 
-Replace deprecated `hourly_job` with `schedule.enabled`. See [external scheduling](../getting-started/external-scheduler.md) for the matching Compose settings.
+See [external scheduling](../getting-started/external-scheduler.md) for the matching Compose settings.
