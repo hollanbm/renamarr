@@ -49,7 +49,20 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
             }.get(
                 route, [{"id": 91824, "title": "Sample Title", "path": "/media/sample"}]
             )
-            if route == "rename" and self.path.startswith("/private/sonarr"):
+            if route == "rename" and self.path.startswith("/preview/"):
+                self.respond(
+                    [
+                        {
+                            "episodeFileId": 10,
+                            "seasonNumber": 1,
+                            "episodeNumbers": [1],
+                            "movieFileId": 10,
+                            "existingPath": "/private/old.mkv",
+                            "newPath": "/private/new.mkv",
+                        }
+                    ]
+                )
+            elif route == "rename" and self.path.startswith("/private/sonarr"):
                 self.respond({"message": "private error"}, 400)
             else:
                 self.respond(payload)
@@ -155,6 +168,64 @@ def test_generated_clients_complete_folder_move_and_rescan(
     assert "/api/v3/command/732" in receiver
     assert "/api/v3/command/731" in receiver
     assert ("/v1/traces" in receiver) == (mode in {"compact", "full"})
+
+
+@pytest.mark.parametrize("service", ArrService)
+def test_dry_run_exports_only_operational_counts_and_makes_no_writes(
+    receiver: dict[str, list[bytes]],
+    service: ArrService,
+    mocker: MockerFixture,
+    restore_default_logger: None,
+) -> None:
+    stream = StringIO()
+    mocker.patch("renamarr.logging_config.stdout", stream)
+    os.environ.update(RENAMARR_DRY_RUN="true", LOG_LEVEL="INFO")
+    config = configparser.get_config(
+        CONFIG_SCHEMA, config_dir="tests/fixtures", file_name="disabled.yml"
+    )
+    instance = getattr(config, service.value)[0]
+    instance.url = os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] + "/preview"
+    instance.renamarr.enabled = True
+    instance.renamarr.schedule.enabled = False
+    instance.renamarr.analyze_files = True
+    instance.renamarr.rename_folders = True
+    instance.renamarr.log_to_file = False
+    mocker.patch("main.configparser.get_config", return_value=config)
+
+    Main().start()
+
+    assert len(receiver) == 6
+    assert not any("command" in route or "editor" in route for route in receiver)
+    assert "old.mkv" in stream.getvalue() and "new.mkv" in stream.getvalue()
+    assert "/private" not in stream.getvalue() and "/media/" not in stream.getvalue()
+    for route in ("/v1/logs", "/v1/traces"):
+        assert all(
+            b".mkv" not in body and b"/private" not in body for body in receiver[route]
+        )
+    [summary] = [
+        record
+        for body in receiver["/v1/logs"]
+        for resource in ExportLogsServiceRequest.FromString(body).resource_logs
+        for scope in resource.scope_logs
+        for record in scope.log_records
+        if record.body.string_value == "Dry run complete"
+    ]
+    spans = {
+        span.name: span
+        for body in receiver["/v1/traces"]
+        for resource in ExportTraceServiceRequest.FromString(body).resource_spans
+        for scope in resource.scope_spans
+        for span in scope.spans
+    }
+    for record in (summary, spans["renamarr.scan"]):
+        attrs = {attr.key: attr.value for attr in record.attributes}
+        assert attrs["renamarr.dry_run"].bool_value
+        assert attrs["renamarr.file_renames.planned"].int_value == 1
+        assert attrs["renamarr.folder_renames.planned"].int_value == 1
+        assert attrs["renamarr.file_renames.success"].int_value == 0
+    for phase in ("renamarr.file_renames", "renamarr.folder_renames"):
+        attrs = {attr.key: attr.value for attr in spans[phase].attributes}
+        assert attrs["renamarr.outcome"].string_value == "planned"
 
 
 def test_otlp_delivery_for_initial_and_scheduled_jobs(

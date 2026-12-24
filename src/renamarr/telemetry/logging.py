@@ -20,6 +20,7 @@ _FIELDS = {
         "service",
         "instance",
         "phase",
+        "dry_run",
         "items_found",
         "failure_count",
         "file_count",
@@ -29,7 +30,7 @@ _FIELDS.update(
     {
         f"{phase}_{outcome}": f"renamarr.{phase}.{outcome}"
         for phase in ("analysis", "file_renames", "folder_renames")
-        for outcome in ("success", "failed", "skipped")
+        for outcome in ("success", "failed", "skipped", "planned")
     }
 )
 

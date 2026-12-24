@@ -88,6 +88,18 @@ class TestMain:
             file_name="disabled.yml",
         )
 
+    @pytest.mark.parametrize("value", ["", " ", "yes", "0", " false "])
+    def test_invalid_dry_run_stops_before_any_job(
+        self, value: str, mocker: MockerFixture
+    ) -> None:
+        mocker.patch.dict(os.environ, RENAMARR_DRY_RUN=value)
+        create_adapter = mocker.patch("main.create_arr_adapter")
+
+        with pytest.raises(SystemExit, match="RENAMARR_DRY_RUN must be true or false"):
+            Main().start()
+
+        create_adapter.assert_not_called()
+
     def test_all_disabled(self, config, mocker, events: list[EventDict]) -> None:
         mocker.patch("pyconfigparser.configparser.get_config").return_value = config
 
@@ -225,6 +237,7 @@ class TestMain:
             rename_folders=False,
             command_polling=CommandPollingSettings(45, 5),
             tracer=mocker.ANY,
+            dry_run=False,
             full_trace=False,
             disabled_instrumentations=frozenset(),
         )
@@ -447,6 +460,7 @@ radarr:
             rename_folders=True,
             command_polling=config.sonarr[0].renamarr.command_polling,
             tracer=mocker.ANY,
+            dry_run=False,
             full_trace=False,
             disabled_instrumentations=frozenset(),
         )
@@ -505,9 +519,16 @@ radarr:
         )
 
     @pytest.mark.parametrize("service", ["sonarr", "radarr"])
+    @pytest.mark.parametrize(("value", "dry_run"), [("TrUe", True), ("FALSE", False)])
     def test_default_renamarr_schedule_runs_immediately_and_hourly(
-        self, config: Config, service: str, mocker: MockerFixture
+        self,
+        config: Config,
+        service: str,
+        mocker: MockerFixture,
+        value: str,
+        dry_run: bool,
     ) -> None:
+        mocker.patch.dict(os.environ, RENAMARR_DRY_RUN=value)
         service_config = getattr(config, service)[0]
         arr_service = ArrService(service)
         service_config.renamarr.enabled = True
@@ -551,6 +572,7 @@ radarr:
             rename_folders=service_config.renamarr.rename_folders,
             command_polling=service_config.renamarr.command_polling,
             tracer=mocker.ANY,
+            dry_run=dry_run,
             full_trace=False,
             disabled_instrumentations=frozenset(),
         )
@@ -580,6 +602,7 @@ radarr:
     def test_start_runs_every_enabled_instance(
         self, config: Config, mocker: MockerFixture
     ) -> None:
+        mocker.patch.dict(os.environ, RENAMARR_DRY_RUN="true")
         enabled_instances = [
             (ArrService.SONARR, _service_config(config, "sonarr")),
             (ArrService.SONARR, _service_config(config, "sonarr", 1)),
@@ -615,6 +638,7 @@ radarr:
                 rename_folders=instance_config.renamarr.rename_folders,
                 command_polling=instance_config.renamarr.command_polling,
                 tracer=mocker.ANY,
+                dry_run=True,
                 full_trace=False,
                 disabled_instrumentations=frozenset(),
             )
@@ -732,6 +756,7 @@ radarr:
             rename_folders=config.radarr[0].renamarr.rename_folders,
             command_polling=config.radarr[0].renamarr.command_polling,
             tracer=mocker.ANY,
+            dry_run=False,
             full_trace=False,
             disabled_instrumentations=frozenset(),
         )
@@ -762,6 +787,7 @@ radarr:
             rename_folders=True,
             command_polling=config.radarr[0].renamarr.command_polling,
             tracer=mocker.ANY,
+            dry_run=False,
             full_trace=False,
             disabled_instrumentations=frozenset(),
         )

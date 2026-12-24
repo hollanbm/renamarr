@@ -120,10 +120,14 @@ def operation_span(
 def record_work(span: Span, phase: ScanPhase, summary: WorkSummary) -> None:
     """Record per-phase counts, including partial failures and skipped work."""
     span.set_attributes(operational_attributes(summary.counters(phase)))
-    set_outcome(
-        span,
-        "failed" if summary.failed else "success" if summary.success else "skipped",
-    )
+    if summary.failed:
+        set_outcome(span, "failed")
+    elif summary.planned:
+        set_outcome(span, "planned")
+    elif summary.success:
+        set_outcome(span, "success")
+    else:
+        set_outcome(span, "skipped")
 
 
 def record_scan(span: Span, result: ScanResult) -> None:

@@ -176,7 +176,7 @@ def test_rename_totals_only_on_final_record(
     )
     LoggingConfigurator().configure_stdout()
     failures = [ScanFailure(ScanPhase.FILE_RENAMES, (1,), "failed")] if failed else []
-    Renamarr._finish_scan(
+    Renamarr("test", mocker.Mock())._finish_scan(
         10,
         WorkSummary(9, 0, 1),
         WorkSummary(8, int(failed), 2 - int(failed)),
@@ -195,9 +195,11 @@ def test_rename_totals_only_on_final_record(
         "analysis_failed": 0,
         "analysis_skipped": 1,
         "file_renames_success": 8,
+        "file_renames_planned": 0,
         "file_renames_failed": int(failed),
         "file_renames_skipped": 2 - int(failed),
         "folder_renames_success": 7,
+        "folder_renames_planned": 0,
         "folder_renames_failed": 0,
         "folder_renames_skipped": 3,
     }
