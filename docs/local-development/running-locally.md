@@ -8,10 +8,10 @@ After [installing the development tools](index.md#requirements), run Renamarr fr
 2. Set each service URL and [API key](../configuration/api-keys/index.md). Use a local key file or a variable in your shell. The repository tracks `.env.local`, so keep credentials out of it.
 3. For a single run, [disable scheduling](../configuration/scheduling.md#run-once) on every enabled instance.
 
-> **Enabled jobs run immediately.** Check the service's naming rules and the target library before starting Renamarr. A single run can rename files and folders.
+> **Enabled jobs run immediately.** Start with a [dry run](../getting-started/installation.md#how-dry-runs-work). Omitting the flag lets Renamarr rename files and folders.
 
 ```shell
-uv run python src/main.py
+RENAMARR_DRY_RUN=true uv run python src/main.py
 ```
 
 Check the [scan summary](../configuration/logging/index.md#read-a-scan-summary) in the terminal. Restart the process after editing `config/config.yml`.
@@ -36,6 +36,8 @@ mise run docker-build
 ```
 
 Compose tags the image as `renamarr:local` when `BRANCH_NAME` is unset or empty.
+
+The repository Compose file sets `RENAMARR_DRY_RUN` to `"true"`. Run `docker compose up --build` from the repository root to preview using your checkout and `config/config.yml`.
 
 ### direnv
 

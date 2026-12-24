@@ -1,7 +1,9 @@
 services:
   renamarr:
     container_name: renamarr
-    image: ghcr.io/hollanbm/renamarr:latest
+    image: ghcr.io/hollanbm/renamarr:5.2.0
+    environment:
+      RENAMARR_DRY_RUN: 'true'
     # user: 1000:1000  # If file logging is enabled, match the host user to avoid permission issues.
     read_only: true
     restart: 'no'

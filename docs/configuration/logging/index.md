@@ -11,6 +11,8 @@ Renamarr writes to stdout by default. Follow a running container with `docker co
 
 ## Read a scan summary
 
+A [dry run](../../getting-started/installation.md#how-dry-runs-work) ends with `Dry run complete` at `INFO` on success or `ERROR` on failure. Check `file_renames_planned` and `folder_renames_planned` for proposed changes.
+
 A completed scan logs `Finished Renamarr successfully` at `INFO` or `Finished Renamarr with failures` at `ERROR`. Check `items_found` and `failure_count`, then look at the [phase totals](output-formats.md#scan-totals) to see where work failed or was skipped. A scan that finds no items also reports a failure.
 
 For individual failures, look for `Arr operation failed` and read the local `phase` and `error` fields. [Update any alerts](output-formats.md#update-failure-alerts) that match the reason in the message.

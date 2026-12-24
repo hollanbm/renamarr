@@ -1,5 +1,9 @@
 # Troubleshooting
 
+## The logs show proposed changes but nothing was renamed
+
+`Dry run complete` means the job only previewed changes. Every scheduled run repeats the preview until you [enable live changes](../getting-started/installation.md#apply-changes). Check the failure count before switching modes.
+
 ## The same movie needs renaming on every run
 
 Check Radarr's logs for filename collisions or file access errors. Radarr can report a completed command even if some files did not move. Renamarr [checks each item again](../features/file-renaming.md#how-success-is-measured) and leaves unresolved files intact for the next run.

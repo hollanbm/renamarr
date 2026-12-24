@@ -6,6 +6,7 @@ services:
       context: .
       dockerfile: Dockerfile
     environment:
+      RENAMARR_DRY_RUN: 'true'
       LOG_LEVEL: DEBUG
     read_only: true  # Restrict writes to explicit mounts.
     restart: 'no'
