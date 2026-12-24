@@ -25,6 +25,7 @@ Create a writable `logs` directory beside your Compose file. Uncomment the log m
 ```yaml
 services:
   renamarr:
+    container_name: renamarr
     volumes:
       - ./config.yml:/config/config.yml:ro
       - ./logs:/logs:rw
@@ -43,6 +44,7 @@ Set `LOG_BACKUP_COUNT` to a positive integer to change the number of archives. F
 ```yaml
 services:
   renamarr:
+    container_name: renamarr
     environment:
       TZ: America/New_York
       LOG_BACKUP_COUNT: "14"

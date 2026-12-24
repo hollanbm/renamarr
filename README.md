@@ -14,7 +14,7 @@ You can also [browse the guides in this repository](docs/index.md).
 
 1. Follow the [starter guide](docs/getting-started/installation.md) and save the [configuration](example/config.yml.example) and [Compose file](example/docker-compose.yml) as `config.yml` and `docker-compose.yml` in the same directory.
 2. Remove unused instances, supply your service URLs and [API keys](docs/configuration/api-keys/index.md), and keep `RENAMARR_DRY_RUN: "true"`.
-3. Run `docker compose up -d --pull always` and review `docker compose logs -f renamarr`. Set the flag to `"false"` and recreate the container only when ready to apply changes.
+3. Run `docker compose up -d` and review `docker compose logs -f renamarr`. Set the flag to `"false"` and recreate the container only when ready to apply changes.
 
 Jobs repeat hourly by default. You can [change the interval](https://hollanbm.github.io/renamarr/configuration/scheduling/) or [run once with an external scheduler](https://hollanbm.github.io/renamarr/getting-started/external-scheduler/).
 

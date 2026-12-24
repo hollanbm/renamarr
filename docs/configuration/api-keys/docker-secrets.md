@@ -19,6 +19,7 @@ In the [recurring](../../getting-started/installation.md#docker-compose) or [ext
 ```yaml
 services:
   renamarr:
+    container_name: renamarr
     secrets:
       - sonarr_api_key
 

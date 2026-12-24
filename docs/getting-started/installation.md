@@ -25,7 +25,7 @@ Save this as `docker-compose.yml`. Keep `RENAMARR_DRY_RUN` set to `"true"`. For 
 ## Start and check the first run
 
 ```shell
-docker compose up -d --pull always
+docker compose up -d
 docker compose logs -f renamarr
 ```
 

@@ -7,6 +7,7 @@ This Docker Compose example sends JSON to stdout and keeps [per-instance files](
 ```yaml
 services:
   renamarr:
+    container_name: renamarr
     environment:
       LOG_FORMAT: json
       LOG_FILE_FORMAT: plaintext

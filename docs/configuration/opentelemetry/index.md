@@ -9,6 +9,7 @@ Add the collector's base URL to the Renamarr service in Docker Compose. This exa
 ```yaml
 services:
   renamarr:
+    container_name: renamarr
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
 ```
@@ -85,6 +86,7 @@ Use HTTPS for remote collectors. Inject headers from your deployment's secret ma
 ```yaml
 services:
   renamarr:
+    container_name: renamarr
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: https://collector.example.org
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:?Supply OTLP headers}
