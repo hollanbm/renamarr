@@ -8,7 +8,7 @@ Edit Markdown under `docs/`. Use relative links to the target Markdown files, in
 2. Add its path relative to `docs/` to the navigation in `zensical.toml`. For a section with subpages, put the section's `index.md` first, then list its guides in reading order.
 3. Link to the page from the relevant overview. If you move content, update incoming links and preserve existing bookmarks.
 
-The [recurring](../getting-started/installation.md) and [external scheduler](../getting-started/external-scheduler.md) guides include the tracked configuration and Compose files under `example/` at build time. Edit those files to change the examples.
+The [recurring](../getting-started/installation.md) and [external scheduler](../getting-started/external-scheduler.md) guides include the tracked configuration and Compose files under `example/` at build time. Edit those files to change the examples. The preview build substitutes the `main` image tag. Published release builds use the release tag. Local release builds keep the checked-in tag.
 
 ## Preview and build
 
@@ -23,7 +23,6 @@ These tasks run Zensical in an isolated uv environment. Both local builds use yo
 
 ## Publishing to GitHub Pages
 
-Pull requests and prereleases run validation only. On `main`, the documentation workflow checks whether the latest stable release includes `scripts/build-docs.sh`.
+Pull requests and prereleases validate both channels from the same checkout. Pushes to `main` and stable releases publish both channels together after the tests pass.
 
-- If the script is missing, the workflow builds and tests both channels from the same checkout without publishing.
-- Once the script is present, pushes to `main` and stable releases publish both channels together after the tests pass. Release documentation comes from the latest stable tag and preview documentation comes from `main`.
+The workflow runs `scripts/build_docs.py` from `main` in each checkout. The release build reads the latest stable tag's documentation, configuration and examples. The preview build reads those files from `main`. Each build uses `OTHER_DOCS` to find matching pages in the other channel and `DOCS_VERSION` or the short Git revision for its banner.

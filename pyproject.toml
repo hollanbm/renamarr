@@ -24,6 +24,7 @@ dev = [
   "ty==1.4.0",
 ]
 docs = [
+  "tomli-w==1.2.0",
   "zensical==0.1.7",
 ]
 docs-test = [
@@ -38,6 +39,7 @@ test = [
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
   "pytest-mock==3.17.0",
+  "tomli-w==1.2.0",
 ]
 
 # Treat this repo as an application, so uv installs dependencies without packaging renamarr itself.
@@ -59,11 +61,12 @@ radarr = { git = "https://github.com/devopsarr/radarr-py.git", tag = "v1.2.1" }
 replace-imports-with-any = ["schema.**"]
 
 [tool.pytest]
-pythonpath = ["./src"]
+pythonpath = ["./src", "."]
 testpaths = ["./tests", "./tests/models"]
 addopts = [
   "--ignore=tests/docs",
   "--cov=src",
+  "--cov=scripts",
   "--cov-branch",
   "--cov-fail-under=100",
   "--capture=sys",

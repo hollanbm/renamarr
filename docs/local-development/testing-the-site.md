@@ -6,7 +6,7 @@ Run the full documentation suite from the repository root. It [builds both chann
 mise run docs-test
 ```
 
-Pre-commit runs `mise run docs-test` when you stage changes under `docs/`, `example/`, `overrides/` or `tests/docs/`, or edit `zensical.toml` or `scripts/build-docs.sh`.
+Pre-commit runs `mise run docs-test` when you stage changes under `docs/`, `example/`, `overrides/` or `tests/docs/`, or edit `zensical.toml` or `scripts/build_docs.py`.
 
 The first test run downloads the three browsers. Each of three pytest workers serves a copy of the site on a temporary loopback port. Browser tests use fresh contexts and block external requests. No running Renamarr instance or credentials are needed. The application tests run separately.
 

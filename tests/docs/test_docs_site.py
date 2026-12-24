@@ -98,6 +98,14 @@ def test_guide_copies_exact_configuration_and_compose_examples(
     page.goto(f"{channel}getting-started/{guide}/")
     for index, name in enumerate(("config.yml.example", "docker-compose.yml")):
         expected = (examples / folder / name).read_text().strip()
+        if name == "docker-compose.yml":
+            tag = (
+                "main"
+                if channel == "/renamarr/preview/"
+                else os.getenv("RELEASE_VERSION", "")
+            )
+            if tag == "main" or re.fullmatch(r"\d+\.\d+\.\d+", tag):
+                expected = re.sub(r"renamarr:\S+", f"renamarr:{tag}", expected)
         code = page.locator("article pre code").nth(index)
         assert code.inner_text().strip() == expected
         code.hover()

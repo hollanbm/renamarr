@@ -12,6 +12,11 @@ Guidance on how to navigate and modify this codebase.
 - Update the relevant Markdown in docs/ whenever behavior or features change. Keep README.md focused on the introduction, quick start and documentation links. Run `mise run docs-build` and `mise run docs-preview` after documentation changes.
 - Diagnose bugs before patching: avoid speculative “symptom” fixes. When behaviour is unclear, instrument or reproduce minimally to identify the exact cause before landing code changes; prefer root-cause fixes over defensive clean-ups.
 
+## Documentation publishing
+
+- On pushes to `main`, `.github/workflows/docs.yaml` builds the preview site (`/preview/`) from `main` and the release site (`/`) from the latest stable release tag. Both sites deploy together, but newly merged instructions appear only in preview until a stable release includes them.
+- Local builds use the working tree for both channels. When documenting unreleased features, check that preview examples use an image that supports them. The `main` image follows the branch, while `latest` follows the stable release.
+
 ## UV
 
 If uv version is changed, verify that it is also changed in these files

@@ -13,12 +13,15 @@ on:
 permissions:
   contents: read
 
+# Queue deployments from main together so two runs cannot publish at once.
+# Each validation run gets its own group and can run independently.
 concurrency:
   group: docs-${{ github.ref == 'refs/heads/main' && 'pages' || github.run_id }}
   queue: max
 
 jobs:
   # The github-pages environment allows deployments from main but excludes tags.
+  # A stable release triggers a fresh run on main to publish both channels.
   publish-release:
     if: github.event_name == 'release' && !github.event.release.prerelease
     runs-on: ubuntu-latest
@@ -30,6 +33,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run docs.yaml --repo "$GITHUB_REPOSITORY" --ref main
 
+  # Prereleases validate the tagged commit. Stable releases use the run requested above.
   build:
     if: github.event_name != 'release' || github.event.release.prerelease
     runs-on: ubuntu-latest
@@ -40,9 +44,13 @@ jobs:
         with:
           ref: ${{ github.ref == 'refs/heads/main' && github.ref || github.sha }}
           path: preview
+          # The release worktree needs access to tags outside the checked-out commit.
           fetch-depth: 0
           persist-credentials: false
 
+      # PRs and prereleases test both channels from the same commit without publishing.
+      # On main, only preview gets newly merged content. The release site stays
+      # on the latest stable tag until the next stable release.
       - name: Select documentation revisions
         id: sources
         working-directory: preview
@@ -53,13 +61,9 @@ jobs:
           version=$(git rev-parse --short HEAD)
           publish=false
           if [[ $GITHUB_REF == refs/heads/main ]]; then
-            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-            build_script=$(git ls-tree --name-only "refs/tags/$tag" -- scripts/build-docs.sh)
-            if [[ -n $build_script ]]; then
-              revision="refs/tags/$tag"
-              version=$tag
-              publish=true
-            fi
+            version=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            revision="refs/tags/$version"
+            publish=true
           fi
 
           git worktree add --detach ../release "$revision"
@@ -68,27 +72,27 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
-          working-directory: release
+          working-directory: preview
           enable-cache: false
 
+      # Both builds use the preview checkout's Python builder and locked dependencies.
+      # The working directory selects each channel's docs, configuration and examples.
+      # OTHER_DOCS lets the channel switcher find matching pages in the other checkout.
       - name: Build release documentation
         working-directory: release
         env:
           DOCS_VERSION: ${{ steps.sources.outputs.version }}
           OTHER_DOCS: ../preview/docs
-        run: bash scripts/build-docs.sh release
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        with:
-          working-directory: preview
-          enable-cache: false
+        run: uv run --project ../preview --locked --isolated --only-group docs python ../preview/scripts/build_docs.py release
 
       - name: Build preview documentation
         working-directory: preview
         env:
           OTHER_DOCS: ../release/docs
-        run: bash scripts/build-docs.sh preview
+        run: uv run --locked --isolated --only-group docs python scripts/build_docs.py preview
 
+      # Test the exact layout Pages will serve so browser checks catch broken
+      # links between the release site at the root and the preview under /preview/.
       - name: Assemble both channels
         run: |
           mv release/site/release public
@@ -137,6 +141,7 @@ jobs:
         with:
           path: public
 
+  # Only this job needs permission to publish the tested Pages artifact.
   deploy:
     needs: build
     if: needs.build.outputs.publish == 'true'
