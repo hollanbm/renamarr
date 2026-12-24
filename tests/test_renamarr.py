@@ -10,6 +10,7 @@ from renamarr.models.command import CommandPollingSettings, CommandStatus
 from renamarr.models.media import (
     FileRenameBatch,
     FileRenameCandidate,
+    FileRenamePreview,
     FolderRenameBatch,
     MediaItem,
 )
@@ -31,7 +32,7 @@ def configured_adapter(mocker: MockerFixture, items: list[MediaItem]) -> MagicMo
             for call in adapter.start_file_rename.call_args_list
         ):
             return None
-        return FileRenameCandidate(item, (item.id * 10,), item.title)
+        return FileRenameCandidate(item, (FileRenamePreview(item.id * 10),), item.title)
 
     adapter.get_file_rename_candidate.side_effect = preview
 
@@ -75,8 +76,8 @@ def test_scan_runs_shared_workflow_in_title_order(
     item_b = MediaItem(1, "B", "/root/nested/old-b")
     item_a = MediaItem(2, "A", "/root/old-a")
     adapter = configured_adapter(mocker, [item_b, item_a])
-    candidate_a = FileRenameCandidate(item_a, (20,), "A")
-    candidate_b = FileRenameCandidate(item_b, (10,), "B")
+    candidate_a = FileRenameCandidate(item_a, (FileRenamePreview(20),), "A")
+    candidate_b = FileRenameCandidate(item_b, (FileRenamePreview(10),), "B")
     file_batch = FileRenameBatch((2, 1), (20, 10), "A, B")
     folder_batch_a = FolderRenameBatch("/root", (item_a,))
     folder_batch_b = FolderRenameBatch("/root/nested", (item_b,))
@@ -492,7 +493,7 @@ def test_file_preview_failures_and_noops_do_not_block_other_items(
             return None
         if adapter.start_file_rename.called:
             return None
-        return FileRenameCandidate(item, (30,), item.title)
+        return FileRenameCandidate(item, (FileRenamePreview(30),), item.title)
 
     adapter.get_file_rename_candidate.side_effect = preview
 
@@ -547,9 +548,26 @@ def test_completed_file_batch_verifies_each_item_and_preserves_partial_success(
 ) -> None:
     item_a = MediaItem(1, "A", "/root/A")
     item_b = MediaItem(2, "B", "/root/B")
-    candidate_a = FileRenameCandidate(item_a, (10, 11, 12), "A")
-    candidate_b = FileRenameCandidate(item_b, (20, 21), "B")
-    remaining = FileRenameCandidate(item_a, file_ids, "A")
+    candidate_a = FileRenameCandidate(
+        item_a,
+        (
+            FileRenamePreview(10),
+            FileRenamePreview(11),
+            FileRenamePreview(12),
+        ),
+        "A",
+    )
+    candidate_b = FileRenameCandidate(
+        item_b,
+        (
+            FileRenamePreview(20),
+            FileRenamePreview(21),
+        ),
+        "B",
+    )
+    remaining = FileRenameCandidate(
+        item_a, tuple(FileRenamePreview(i) for i in file_ids), "A"
+    )
     adapter = configured_adapter(mocker, [item_a, item_b])
     adapter.get_file_rename_candidate.side_effect = [
         candidate_a,
@@ -593,7 +611,9 @@ def test_scan_retries_only_pending_files_then_skips_completed_item(
     def preview(item: MediaItem) -> FileRenameCandidate | None:
         if not pending:
             return None
-        return FileRenameCandidate(item, tuple(sorted(pending)), item.title)
+        return FileRenameCandidate(
+            item, tuple(FileRenamePreview(i) for i in sorted(pending)), item.title
+        )
 
     def rename(batch: FileRenameBatch) -> int:
         pending.difference_update(batch.file_ids)

@@ -21,6 +21,7 @@ from renamarr.models.command import CommandStatus
 from renamarr.models.media import (
     FileRenameBatch,
     FileRenameCandidate,
+    FileRenamePreview,
     FolderRenameBatch,
     MediaItem,
 )
@@ -160,17 +161,24 @@ def test_maps_and_combines_file_rename_previews(
         [],
         [
             RenameMovieResource(movie_file_id=10),
-            RenameMovieResource(movie_file_id=11),
+            RenameMovieResource(movie_file_id=11, new_path="/movies/new.mkv"),
         ],
     ]
 
     assert adapter.get_file_rename_candidate(movie_a) is None
     candidate_b = adapter.get_file_rename_candidate(movie_b)
-    assert candidate_b == FileRenameCandidate(movie_b, (10, 11), "Movie B")
+    assert candidate_b == FileRenameCandidate(
+        movie_b,
+        (
+            FileRenamePreview(10),
+            FileRenamePreview(11, new_path="/movies/new.mkv"),
+        ),
+        "Movie B",
+    )
     assert adapter.build_file_rename_batches(()) == []
 
     movie_c = MediaItem(3, "Movie C", "/movies/Movie C")
-    candidate_c = FileRenameCandidate(movie_c, (20,), "Movie C")
+    candidate_c = FileRenameCandidate(movie_c, (FileRenamePreview(20),), "Movie C")
     assert adapter.build_file_rename_batches((candidate_b, candidate_c)) == [
         FileRenameBatch((2, 3), (10, 11, 20), "Movie B, Movie C")
     ]

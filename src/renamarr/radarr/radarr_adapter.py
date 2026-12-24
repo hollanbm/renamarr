@@ -30,6 +30,7 @@ from renamarr.models.command import CommandStatus
 from renamarr.models.media import (
     FileRenameBatch,
     FileRenameCandidate,
+    FileRenamePreview,
     FolderRenameBatch,
     MediaItem,
 )
@@ -161,10 +162,14 @@ class RadarrAdapter:
             return None
         return FileRenameCandidate(
             item=item,
-            file_ids=tuple(
-                require(
-                    preview.movie_file_id,
-                    "Expected a movie file ID in Radarr rename preview",
+            files=tuple(
+                FileRenamePreview(
+                    file_id=require(
+                        preview.movie_file_id,
+                        "Expected a movie file ID in Radarr rename preview",
+                    ),
+                    existing_path=preview.existing_path,
+                    new_path=preview.new_path,
                 )
                 for preview in response
             ),

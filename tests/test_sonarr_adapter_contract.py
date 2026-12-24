@@ -21,6 +21,7 @@ from renamarr.models.command import CommandStatus
 from renamarr.models.media import (
     FileRenameBatch,
     FileRenameCandidate,
+    FileRenamePreview,
     FolderRenameBatch,
     MediaItem,
 )
@@ -161,6 +162,8 @@ def test_maps_episode_previews_and_builds_one_batch_per_series(
         [
             RenameEpisodeResource(
                 episode_file_id=10,
+                existing_path="/tv/old.mkv",
+                new_path="/tv/new.mkv",
                 season_number=1,
                 episode_numbers=[1],
             ),
@@ -175,10 +178,14 @@ def test_maps_episode_previews_and_builds_one_batch_per_series(
     assert adapter.get_file_rename_candidate(show_a) is None
     candidate_b = adapter.get_file_rename_candidate(show_b)
     assert candidate_b == FileRenameCandidate(
-        show_b, (10, 20), "Show B: S01E01, S02E03-04"
+        show_b,
+        (FileRenamePreview(10, "/tv/old.mkv", "/tv/new.mkv"), FileRenamePreview(20)),
+        "Show B: S01E01, S02E03-04",
     )
     show_c = MediaItem(3, "Show C", "/tv/Show C")
-    candidate_c = FileRenameCandidate(show_c, (30,), "Show C: S03E05")
+    candidate_c = FileRenameCandidate(
+        show_c, (FileRenamePreview(30),), "Show C: S03E05"
+    )
     assert adapter.build_file_rename_batches((candidate_b, candidate_c)) == [
         FileRenameBatch((2,), (10, 20), "Show B: S01E01, S02E03-04"),
         FileRenameBatch((3,), (30,), "Show C: S03E05"),

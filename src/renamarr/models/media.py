@@ -11,12 +11,26 @@ class MediaItem:
 
 
 @dataclass(frozen=True, slots=True)
+class FileRenamePreview:
+    """One file and the optional paths returned by the service."""
+
+    file_id: int
+    existing_path: str | None = None
+    new_path: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class FileRenameCandidate:
     """An item whose files need to be renamed."""
 
     item: MediaItem
-    file_ids: tuple[int, ...]
+    files: tuple[FileRenamePreview, ...]
     description: str
+
+    @property
+    def file_ids(self) -> tuple[int, ...]:
+        """Return the IDs needed for live rename commands."""
+        return tuple(file.file_id for file in self.files)
 
 
 @dataclass(frozen=True, slots=True)
