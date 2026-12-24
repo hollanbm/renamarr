@@ -116,4 +116,5 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
 
       - name: Audit dependencies with uv
-        run: uv audit --frozen --preview-features audit-command
+        # Only docs screenshot tests use Pillow, and they never call ImageMath. Remove after upgrading Pillow to a fixed release.
+        run: uv audit --frozen --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
