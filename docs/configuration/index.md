@@ -1,26 +1,26 @@
 # Configuration
 
+For your first run, follow the [installation guide](../getting-started/installation.md) to preview changes. The [examples](../examples/index.md) include complete setups for external scheduling, file logging and Docker secrets.
+
 Renamarr reads `config/config.yml` relative to `CONFIG_DIR` at startup. The supplied Compose files mount it read-only at `/config/config.yml`. For [local development](../local-development/running-locally.md#python-dotenv), the repository root is the base directory.
 
-Start with one instance and add only the options you need. Replace the example URL and key before starting the container.
+## Connections
 
-```yaml
-sonarr:
-  - name: tv
-    url: https://sonarr.example.org
-    api_key: not-a-real-api-key
-    renamarr:
-      enabled: true
-```
+- [Instances](instances.md) — Add a Sonarr or Radarr library and give it a name and URL.
+- [API keys](api-keys/index.md) — Choose one key source for each instance, including [Docker secrets](api-keys/docker-secrets.md) or [environment variables](api-keys/environment-variables.md).
 
-| Section                                 | What you can configure                                         |
-| --------------------------------------- | -------------------------------------------------------------- |
-| [Full specification](specification.md)  | Annotated YAML, editor schema and environment variables        |
-| [Instances](instances.md)               | Sonarr and Radarr connections, enabled jobs and rename options |
-| [API keys](api-keys/index.md)           | Authentication for each instance                               |
-| [Scheduling](scheduling.md)             | Recurring intervals and one-off jobs                           |
-| [Command polling](command-polling.md)   | How long to wait for each service command                      |
-| [Logging](logging/index.md)             | Log levels, file locations, rotation and retention             |
-| [OpenTelemetry](opentelemetry/index.md) | Optional OTLP log export, tracing and correlation              |
+## Jobs
 
-See [Examples](../examples/index.md) for complete configuration and Compose files for recurring jobs, external scheduling, file logging and Docker secrets.
+Enable each job and choose what to rename in its [job options](instances.md#job-options).
+
+- [Scheduling](scheduling.md) — Run once or repeat on an interval. Enabled jobs run at startup and repeat hourly by default.
+- [Command polling](command-polling.md) — Set how often Renamarr checks a command and how long it waits for completion.
+
+## Observability
+
+- [Logging](logging/index.md) — Read scan results, choose an output format or save a log file for each instance.
+- [OpenTelemetry](opentelemetry/index.md) — Export logs and traces to a collector and control which fields appear in traces.
+
+## Full specification
+
+Use the [full configuration specification](specification.md) to look up defaults, review environment variables or set up editor validation with the JSON Schema.

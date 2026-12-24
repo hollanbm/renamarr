@@ -20,27 +20,33 @@ nav = [
   ] },
   { "Configuration" = [
     "configuration/index.md",
+    { "Connections" = [
+      "configuration/instances.md",
+      { "API keys" = [
+        "configuration/api-keys/index.md",
+        "configuration/api-keys/docker-secrets.md",
+        "configuration/api-keys/environment-variables.md",
+      ] },
+    ] },
+    { "Jobs" = [
+      "configuration/scheduling.md",
+      "configuration/command-polling.md",
+    ] },
+    { "Observability" = [
+      { "Logging" = [
+        "configuration/logging/index.md",
+        "configuration/logging/output-formats.md",
+        "configuration/logging/file-logging.md",
+        "configuration/logging/migrating-from-loguru.md",
+      ] },
+      { "OpenTelemetry" = [
+        "configuration/opentelemetry/index.md",
+        "configuration/opentelemetry/trace-detail.md",
+        "configuration/opentelemetry/instrumentation.md",
+        "configuration/opentelemetry/trace-exclusions.md",
+      ] },
+    ] },
     "configuration/specification.md",
-    "configuration/instances.md",
-    { "API keys" = [
-      "configuration/api-keys/index.md",
-      "configuration/api-keys/docker-secrets.md",
-      "configuration/api-keys/environment-variables.md",
-    ] },
-    "configuration/scheduling.md",
-    "configuration/command-polling.md",
-    { "Logging" = [
-      "configuration/logging/index.md",
-      "configuration/logging/output-formats.md",
-      "configuration/logging/file-logging.md",
-      "configuration/logging/migrating-from-loguru.md",
-    ] },
-    { "OpenTelemetry" = [
-      "configuration/opentelemetry/index.md",
-      "configuration/opentelemetry/trace-detail.md",
-      "configuration/opentelemetry/instrumentation.md",
-      "configuration/opentelemetry/trace-exclusions.md",
-    ] },
   ] },
   { "Features" = [
     "features/file-renaming.md",
