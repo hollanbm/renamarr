@@ -53,13 +53,36 @@ def _formatter(output: LogFormat, *, colors: bool) -> stdlib.ProcessorFormatter:
     elif output == LogFormat.LOGFMT:
         renderer = _render_logfmt
     else:
-        renderer = ConsoleRenderer(
+        console = ConsoleRenderer(
             colors=colors,
             event_key="message",
             pad_level=False,
             pad_event_to=0,
             exception_formatter=structlog.dev.plain_traceback,
         )
+
+        def render_plaintext(log: WrappedLogger, method: str, event: EventDict) -> str:
+            details = ""
+            if "from_name" in event:
+                details = f"\n  From  {event.pop('from_name')}\n  To    {event.pop('to_name')}"
+            elif event.get("dry_run") and "file_renames_planned" in event:
+                details = (
+                    f"\n  Items checked      {event.pop('items_found')}"
+                    f"\n  Files to rename    {event['file_renames_planned']}"
+                    f"\n  Folders to rename  {event['folder_renames_planned']}"
+                    f"\n  Failures           {event.pop('failure_count')}"
+                )
+                event = {
+                    key: value
+                    for key, value in event.items()
+                    if not key.startswith(
+                        ("analysis_", "file_renames_", "folder_renames_")
+                    )
+                }
+            return console(log, method, event) + details
+
+        renderer = render_plaintext
+
     return stdlib.ProcessorFormatter(
         processors=[
             stdlib.ProcessorFormatter.remove_processors_meta,

@@ -161,6 +161,36 @@ def test_structured_exceptions_and_debug_context(
         assert r"RuntimeError: first\nsecond" in line
 
 
+def test_plaintext_dry_run_shows_names_and_totals_without_live_phase_counters(
+    restore_default_logger: None, mocker: MockerFixture
+) -> None:
+    output = StringIO()
+    mocker.patch("renamarr.logging_config.stdout", output)
+    mocker.patch.dict(os.environ, {}, clear=True)
+    LoggingConfigurator().configure_stdout()
+    logger.info(
+        "Would rename file", dry_run=True, from_name="old.mkv", to_name="new.mkv"
+    )
+    Renamarr("test", mocker.Mock(), dry_run=True)._finish_scan(
+        120,
+        WorkSummary(skipped=120),
+        WorkSummary(planned=8),
+        WorkSummary(planned=2),
+        [],
+    )
+
+    lines = ANSI_COLOR.sub("", output.getvalue()).splitlines()
+    assert "Would rename file" in lines[0]
+    assert lines[1:3] == ["  From  old.mkv", "  To    new.mkv"]
+    assert "Dry run complete" in lines[3] and "success" not in lines[3]
+    assert lines[4:] == [
+        "  Items checked      120",
+        "  Files to rename    8",
+        "  Folders to rename  2",
+        "  Failures           0",
+    ]
+
+
 @pytest.mark.parametrize("output_format", ["json", "logfmt"])
 @pytest.mark.parametrize("failed", [False, True])
 def test_rename_totals_only_on_final_record(
