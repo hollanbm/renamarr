@@ -14,11 +14,12 @@ Only the file owner can read the new file. Set the Compose service's `user` to t
 
 ## Mount the secret
 
-In the [recurring](../../getting-started/installation.md#docker-compose) or [external scheduler](../../getting-started/external-scheduler.md#docker-compose) Compose file, uncomment both `secrets` sections and the entries for the keys you use. The top-level section points to the file on the host. The service section gives Renamarr access to it.
+Add both `secrets` sections to your Compose file or copy the [complete Docker secrets example](../../examples/docker-secrets.md). The top-level section points to the file on the host. The service section gives Renamarr access to it.
 
 ```yaml
 services:
   renamarr:
+    container_name: renamarr
     secrets:
       - sonarr_api_key
 
@@ -27,7 +28,7 @@ secrets:
     file: ${SONARR_API_KEY_FILE:-/path/to/secret/sonarr_api_key}
 ```
 
-Replace the host path or set `SONARR_API_KEY_FILE` to the path on the host. For Radarr, use `radarr_api_key` and `RADARR_API_KEY_FILE`. Give each additional key a distinct secret name and host path, as shown for `radarr_4k_api_key` in the recurring example.
+Replace the host path or set `SONARR_API_KEY_FILE` to the path on the host. For Radarr, use `radarr_api_key` and `RADARR_API_KEY_FILE`. Give each additional key a distinct secret name and host path.
 
 ## Point Renamarr to the mounted file
 

@@ -2,7 +2,7 @@ import time
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from enum import StrEnum
-from pathlib import PurePosixPath
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal, NoReturn
 
 from opentelemetry.trace import NoOpTracer, Span, Tracer
@@ -36,6 +36,27 @@ class _WorkOutcome(StrEnum):
     SKIPPED = "skipped"
 
 
+def _log_preview(
+    event: str,
+    existing_path: str | None,
+    new_path: str | None,
+    **metadata: int,
+) -> None:
+    # Arr paths can use either separator, regardless of the container OS.
+    logger.info(
+        event,
+        from_name=PureWindowsPath(existing_path).name if existing_path else "unknown",
+        to_name=PureWindowsPath(new_path).name if new_path else "unknown",
+        **metadata,
+    )
+    logger.debug(
+        "Rename preview paths",
+        existing_path=existing_path,
+        new_path=new_path,
+        **metadata,
+    )
+
+
 class Renamarr:
     """Run the shared rename workflow through an Arr adapter."""
 
@@ -47,12 +68,14 @@ class Renamarr:
         rename_folders: bool = False,
         command_polling: CommandPollingSettings = _DEFAULT_COMMAND_POLLING,
         *,
+        dry_run: bool = False,
         tracer: Tracer = _NOOP_TRACER,
         full_trace: bool = False,
         disabled_instrumentations: frozenset[str] = frozenset(),
     ) -> None:
         self.name = name
         self.adapter = adapter
+        self.dry_run = dry_run
         self.analyze_files = analyze_files
         self.rename_folders = rename_folders
         self.command_polling = command_polling
@@ -68,8 +91,11 @@ class Renamarr:
 
     def scan(self) -> ScanResult:
         """Run a scan and return its structured outcome."""
-        with bound_contextvars(instance=self.name):
-            logger.info("Starting Renamarr")
+        with bound_contextvars(instance=self.name, dry_run=self.dry_run):
+            if self.dry_run:
+                logger.info("Dry run enabled. No files or folders will be changed.")
+            else:
+                logger.info("Starting Renamarr")
             failures: list[ScanFailure] = []
             with phase_span(self._tracer, ScanPhase.ANALYSIS) as span:
                 analysis_outcome, analysis_error = self._analyze_media()
@@ -113,7 +139,7 @@ class Renamarr:
             )
 
     def _analyze_media(self) -> tuple[_WorkOutcome, ArrOperationError | None]:
-        if not self.analyze_files:
+        if self.dry_run or not self.analyze_files:
             return _WorkOutcome.SKIPPED, None
 
         try:
@@ -151,6 +177,7 @@ class Renamarr:
     ) -> WorkSummary:
         outcomes: dict[int, _WorkOutcome] = {}
         candidates: list[FileRenameCandidate] = []
+        planned = 0
 
         for item in items:
             with (
@@ -173,11 +200,22 @@ class Renamarr:
                     outcomes[item.id] = _WorkOutcome.SKIPPED
                     continue
 
-                set_outcome(span, "success")
-                candidates.append(candidate)
+                if self.dry_run:
+                    for file in candidate.files:
+                        _log_preview(
+                            "Would rename file",
+                            file.existing_path,
+                            file.new_path,
+                            file_id=file.file_id,
+                        )
+                    planned += len(candidate.files)
+                    set_outcome(span, "planned")
+                else:
+                    candidates.append(candidate)
+                    set_outcome(span, "success")
 
         if not candidates:
-            return self._summarize(outcomes.values())
+            return self._summarize(outcomes.values(), planned=planned)
 
         candidate_ids = tuple(candidate.item.id for candidate in candidates)
         candidates_by_id = {candidate.item.id: candidate for candidate in candidates}
@@ -264,6 +302,7 @@ class Renamarr:
             return WorkSummary(failed=len(items))
 
         grouped_items: dict[str, list[MediaItem]] = {}
+        planned = 0
         for item in items:
             with (
                 bound_contextvars(item=item.title),
@@ -272,8 +311,9 @@ class Renamarr:
                 root_folder = self._find_root_folder(item, root_folders)
                 try:
                     if root_folder is None:
+                        logger.debug("Unmatched media path", path=item.path)
                         raise ArrOperationError(
-                            f"No root folder matches media path {item.path}"
+                            f"No root folder matches media item {item.id}"
                         )
                     expected_folder_name = self.adapter.get_expected_folder_name(item)
                 except ArrOperationError as error:
@@ -291,8 +331,13 @@ class Renamarr:
                     outcomes[item.id] = _WorkOutcome.SKIPPED
                     continue
 
-                set_outcome(span, "success")
-                grouped_items.setdefault(root_folder, []).append(item)
+                if self.dry_run:
+                    _log_preview("Would rename folder", item.path, str(expected_path))
+                    planned += 1
+                    set_outcome(span, "planned")
+                else:
+                    grouped_items.setdefault(root_folder, []).append(item)
+                    set_outcome(span, "success")
 
         for root_folder, batch_items in grouped_items.items():
             batch = FolderRenameBatch(root_folder, tuple(batch_items))
@@ -324,7 +369,7 @@ class Renamarr:
                 outcomes[item_id] = _WorkOutcome.SUCCEEDED
             logger.info("Folder workflow completed successfully", titles=batch.titles)
 
-        return self._summarize(outcomes.values())
+        return self._summarize(outcomes.values(), planned=planned)
 
     def _wait_for_command(
         self,
@@ -394,9 +439,12 @@ class Renamarr:
         return max(matching_roots, key=lambda match: len(match[0].parts))[1]
 
     @staticmethod
-    def _summarize(outcomes: Iterable[_WorkOutcome]) -> WorkSummary:
+    def _summarize(
+        outcomes: Iterable[_WorkOutcome], *, planned: int = 0
+    ) -> WorkSummary:
         counts = Counter(outcomes)
         return WorkSummary(
+            planned=planned,
             success=counts[_WorkOutcome.SUCCEEDED],
             failed=counts[_WorkOutcome.FAILED],
             skipped=counts[_WorkOutcome.SKIPPED],
@@ -412,8 +460,8 @@ class Renamarr:
         logger.error("Arr operation failed", phase=phase.value, error=str(error))
         failures.append(ScanFailure(phase, item_ids, str(error)))
 
-    @staticmethod
     def _finish_scan(
+        self,
         items_found: int,
         analysis: WorkSummary,
         file_renames: WorkSummary,
@@ -421,6 +469,7 @@ class Renamarr:
         failures: list[ScanFailure],
     ) -> ScanResult:
         result = ScanResult(
+            dry_run=self.dry_run,
             items_found=items_found,
             analysis=analysis,
             file_renames=file_renames,
@@ -433,7 +482,10 @@ class Renamarr:
             **analysis.counters(ScanPhase.ANALYSIS),
         )
         summary = result.counters()
-        if result.successful:
+        if self.dry_run:
+            log = logger.info if result.successful else logger.error
+            log("Dry run complete", **summary)
+        elif result.successful:
             logger.info("Finished Renamarr successfully", **summary)
         else:
             logger.error("Finished Renamarr with failures", **summary)

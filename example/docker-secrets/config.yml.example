@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hollanbm/renamarr/main/docs/config.schema.json
+
+sonarr:
+  - name: tv
+    url: https://sonarr.example.org
+    api_key_file: /run/secrets/sonarr_api_key
+    renamarr:
+      enabled: true
+radarr:
+  - name: movies
+    url: https://radarr.example.org
+    api_key_file: /run/secrets/radarr_api_key
+    renamarr:
+      enabled: true

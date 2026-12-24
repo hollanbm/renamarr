@@ -3,6 +3,9 @@
         "editor.defaultFormatter": "charliermarsh.ruff",
         "editor.formatOnSave": true
     },
+    "files.associations": {
+        "*.yml.example": "yaml"
+    },
     "files.exclude": {
         "**/__pycache__": true
     }

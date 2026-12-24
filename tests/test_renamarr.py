@@ -10,6 +10,7 @@ from renamarr.models.command import CommandPollingSettings, CommandStatus
 from renamarr.models.media import (
     FileRenameBatch,
     FileRenameCandidate,
+    FileRenamePreview,
     FolderRenameBatch,
     MediaItem,
 )
@@ -31,7 +32,7 @@ def configured_adapter(mocker: MockerFixture, items: list[MediaItem]) -> MagicMo
             for call in adapter.start_file_rename.call_args_list
         ):
             return None
-        return FileRenameCandidate(item, (item.id * 10,), item.title)
+        return FileRenameCandidate(item, (FileRenamePreview(item.id * 10),), item.title)
 
     adapter.get_file_rename_candidate.side_effect = preview
 
@@ -68,6 +69,82 @@ def without_file_renames(adapter: MagicMock) -> None:
     adapter.get_file_rename_candidate.side_effect = None
 
 
+def test_dry_run_previews_each_file_and_enabled_folder_without_commands(
+    events: list[EventDict], mocker: MockerFixture
+) -> None:
+    item = MediaItem(1, "Example", "/root/nested/old")
+    adapter = configured_adapter(mocker, [item])
+    files = (
+        FileRenamePreview(10, "/root/old.mkv", "/root/new.mkv"),
+        FileRenamePreview(11, new_path=r"C:\private\second.mkv"),
+        FileRenamePreview(12),
+    )
+    adapter.get_file_rename_candidate.side_effect = [
+        FileRenameCandidate(item, files, item.title)
+    ]
+
+    result = Renamarr(
+        "test", adapter, analyze_files=True, rename_folders=True, dry_run=True
+    ).scan()
+
+    assert result.successful and result.dry_run
+    assert result.analysis == WorkSummary(skipped=1)
+    assert result.file_renames == WorkSummary(planned=3)
+    assert result.folder_renames == WorkSummary(planned=1)
+    assert adapter.method_calls == [
+        call.list_media_items(),
+        call.get_file_rename_candidate(item),
+        call.list_root_folders(),
+        call.get_expected_folder_name(item),
+    ]
+    info = [event for event in events if event["log_level"] == "info"]
+    assert "/root" not in str(info) and "private" not in str(info)
+    assert info[0]["event"] == "Dry run enabled. No files or folders will be changed."
+    assert [
+        (event["item"], event["file_id"], event["from_name"], event["to_name"])
+        for event in info
+        if event["event"] == "Would rename file"
+    ] == [
+        ("Example", 10, "old.mkv", "new.mkv"),
+        ("Example", 11, "unknown", "second.mkv"),
+        ("Example", 12, "unknown", "unknown"),
+    ]
+    folder = info[-2]
+    assert folder["event"] == "Would rename folder"
+    assert (folder["from_name"], folder["to_name"]) == ("old", "new-example")
+    assert [
+        event["new_path"]
+        for event in events
+        if event["log_level"] == "debug" and "new_path" in event
+    ] == ["/root/new.mkv", r"C:\private\second.mkv", None, "/root/nested/new-example"]
+    assert info[-1]["event"] == "Dry run complete"
+    assert info[-1]["dry_run"] is True
+    assert info[-1]["file_renames_planned"] == 3
+    assert info[-1]["folder_renames_planned"] == 1
+    assert info[-1]["file_renames_success"] == info[-1]["folder_renames_success"] == 0
+
+
+def test_dry_run_keeps_partial_file_plans_and_skips_folders_on_preview_failure(
+    events: list[EventDict], mocker: MockerFixture
+) -> None:
+    items = [MediaItem(1, "A", "/root/A"), MediaItem(2, "B", "/root/B")]
+    adapter = configured_adapter(mocker, items)
+    adapter.get_file_rename_candidate.side_effect = [
+        ArrOperationError("preview failed"),
+        FileRenameCandidate(items[1], (FileRenamePreview(20),), "B"),
+    ]
+
+    result = Renamarr("test", adapter, dry_run=True, rename_folders=True).scan()
+
+    assert not result.successful
+    assert result.file_renames == WorkSummary(planned=1, failed=1)
+    assert result.folder_renames == WorkSummary(skipped=2)
+    adapter.list_root_folders.assert_not_called()
+    adapter.start_file_rename.assert_not_called()
+    assert events[-1]["log_level"] == "error"
+    assert events[-1]["failure_count"] == 1
+
+
 def test_scan_runs_shared_workflow_in_title_order(
     events: list[EventDict],
     mocker: MockerFixture,
@@ -75,8 +152,8 @@ def test_scan_runs_shared_workflow_in_title_order(
     item_b = MediaItem(1, "B", "/root/nested/old-b")
     item_a = MediaItem(2, "A", "/root/old-a")
     adapter = configured_adapter(mocker, [item_b, item_a])
-    candidate_a = FileRenameCandidate(item_a, (20,), "A")
-    candidate_b = FileRenameCandidate(item_b, (10,), "B")
+    candidate_a = FileRenameCandidate(item_a, (FileRenamePreview(20),), "A")
+    candidate_b = FileRenameCandidate(item_b, (FileRenamePreview(10),), "B")
     file_batch = FileRenameBatch((2, 1), (20, 10), "A, B")
     folder_batch_a = FolderRenameBatch("/root", (item_a,))
     folder_batch_b = FolderRenameBatch("/root/nested", (item_b,))
@@ -492,7 +569,7 @@ def test_file_preview_failures_and_noops_do_not_block_other_items(
             return None
         if adapter.start_file_rename.called:
             return None
-        return FileRenameCandidate(item, (30,), item.title)
+        return FileRenameCandidate(item, (FileRenamePreview(30),), item.title)
 
     adapter.get_file_rename_candidate.side_effect = preview
 
@@ -547,9 +624,26 @@ def test_completed_file_batch_verifies_each_item_and_preserves_partial_success(
 ) -> None:
     item_a = MediaItem(1, "A", "/root/A")
     item_b = MediaItem(2, "B", "/root/B")
-    candidate_a = FileRenameCandidate(item_a, (10, 11, 12), "A")
-    candidate_b = FileRenameCandidate(item_b, (20, 21), "B")
-    remaining = FileRenameCandidate(item_a, file_ids, "A")
+    candidate_a = FileRenameCandidate(
+        item_a,
+        (
+            FileRenamePreview(10),
+            FileRenamePreview(11),
+            FileRenamePreview(12),
+        ),
+        "A",
+    )
+    candidate_b = FileRenameCandidate(
+        item_b,
+        (
+            FileRenamePreview(20),
+            FileRenamePreview(21),
+        ),
+        "B",
+    )
+    remaining = FileRenameCandidate(
+        item_a, tuple(FileRenamePreview(i) for i in file_ids), "A"
+    )
     adapter = configured_adapter(mocker, [item_a, item_b])
     adapter.get_file_rename_candidate.side_effect = [
         candidate_a,
@@ -593,7 +687,9 @@ def test_scan_retries_only_pending_files_then_skips_completed_item(
     def preview(item: MediaItem) -> FileRenameCandidate | None:
         if not pending:
             return None
-        return FileRenameCandidate(item, tuple(sorted(pending)), item.title)
+        return FileRenameCandidate(
+            item, tuple(FileRenamePreview(i) for i in sorted(pending)), item.title
+        )
 
     def rename(batch: FileRenameBatch) -> int:
         pending.difference_update(batch.file_ids)
@@ -736,7 +832,7 @@ def test_folder_planning_isolated_failures_and_noops_continue(
         ScanFailure(
             ScanPhase.FOLDER_RENAMES,
             (1,),
-            "No root folder matches media path /missing/A",
+            "No root folder matches media item 1",
         ),
         ScanFailure(ScanPhase.FOLDER_RENAMES, (2,), "folder lookup failed"),
     )

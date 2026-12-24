@@ -13,7 +13,12 @@ from config_schema import CONFIG_SCHEMA
 from main import Main
 from renamarr.exceptions import ArrOperationError
 from renamarr.models.command import CommandStatus
-from renamarr.models.media import FileRenameBatch, FileRenameCandidate, MediaItem
+from renamarr.models.media import (
+    FileRenameBatch,
+    FileRenameCandidate,
+    FileRenamePreview,
+    MediaItem,
+)
 from renamarr.protocols import ArrAdapter
 from renamarr.renamarr import Renamarr
 
@@ -137,7 +142,7 @@ def test_item_operations_and_batch_parentage(
     item = MediaItem(1, "private", "/root/private")
     adapter.list_media_items.return_value = [item]
     adapter.get_file_rename_candidate.side_effect = [
-        FileRenameCandidate(item, (2,), "private"),
+        FileRenameCandidate(item, (FileRenamePreview(2),), "private"),
         None,
     ]
     adapter.build_file_rename_batches.return_value = [

@@ -7,6 +7,7 @@ This Docker Compose example sends JSON to stdout and keeps [per-instance files](
 ```yaml
 services:
   renamarr:
+    container_name: renamarr
     environment:
       LOG_FORMAT: json
       LOG_FILE_FORMAT: plaintext
@@ -73,9 +74,13 @@ Arr operation failures now use the fixed message `Arr operation failed` in every
 
 ## Scan totals
 
-The final `info` or `error` summary includes these numeric fields in every format. The `debug` analysis event also includes `items_found` and the three analysis counts.
+Plaintext dry runs show items checked, files and folders to rename, and failures. JSON and logfmt include the boolean `dry_run` and these numeric fields in the final `info` or `error` summary. The `debug` analysis event also includes `items_found` and the analysis counts.
 
 - `items_found` and `failure_count`
-- `analysis_success`, `analysis_failed`, `analysis_skipped`
-- `file_renames_success`, `file_renames_failed`, `file_renames_skipped`
-- `folder_renames_success`, `folder_renames_failed`, `folder_renames_skipped`
+- `analysis_success`, `analysis_failed`, `analysis_skipped`, `analysis_planned`
+- `file_renames_success`, `file_renames_failed`, `file_renames_skipped`, `file_renames_planned`
+- `folder_renames_success`, `folder_renames_failed`, `folder_renames_skipped`, `folder_renames_planned`
+
+Planned counts measure individual files and folders. A series with eight pending files adds eight to `file_renames_planned`. Live success counts measure series or movies. Dry runs skip analysis and never count proposals as completed work.
+
+At `INFO`, previews show **From** and **To** (`from_name` and `to_name` in structured output). If a service omits a path, use the item title and `file_id` to identify the file. Only `DEBUG` includes full preview paths.

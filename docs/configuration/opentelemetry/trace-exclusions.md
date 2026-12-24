@@ -68,6 +68,8 @@ Exclusions preserve span names, trace and span IDs, outcomes, HTTP methods, stat
 
 ## Logs and resources
 
+Scan spans and summary logs include `renamarr.dry_run`, `renamarr.file_renames.planned` and `renamarr.folder_renames.planned`. Dry runs keep proposed names and file paths local. Existing exclusions still apply to item spans.
+
 Trace exclusions leave local logs, OTLP logs and resource attributes unchanged. OTLP logs include operational messages, service and instance names, phases and numeric counters. They omit media titles, paths, free-form `error` details and tracebacks. Renamarr redacts the active Arr API key and URL credentials from exported log attributes.
 
 Choose non-sensitive instance names and resource attributes. Check [local logs](../logging/output-formats.md#update-failure-alerts) for troubleshooting details. If you collect stdout or run a separate instrumentation agent, review its capture and export settings independently.

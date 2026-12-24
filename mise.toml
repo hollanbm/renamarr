@@ -39,7 +39,8 @@ run = "uv run pytest"
 
 [tasks.audit]
 description = "Audit locked Python dependencies"
-run = "uv audit --frozen --preview-features audit-command"
+# Only docs screenshot tests use Pillow, and they never call ImageMath. Remove after upgrading Pillow to a fixed release.
+run = "uv audit --frozen --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9"
 
 [tasks.docker-build]
 description = "Build the Docker image with Compose"
@@ -51,11 +52,11 @@ run = "uv run --locked --isolated --only-group docs zensical serve"
 
 [tasks.docs-build]
 description = "Build and validate release documentation"
-run = "bash scripts/build-docs.sh release"
+run = "uv run --locked --isolated --only-group docs python scripts/build_docs.py release"
 
 [tasks.docs-preview]
 description = "Build and validate preview documentation"
-run = "bash scripts/build-docs.sh preview"
+run = "uv run --locked --isolated --only-group docs python scripts/build_docs.py preview"
 
 [tasks.docs-test]
 description = "Test both documentation channels in Chromium, Firefox and WebKit"

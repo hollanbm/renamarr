@@ -88,6 +88,10 @@ class Main:
 
     def __init__(self) -> None:
         load_dotenv(".env.local")
+        dry_run = os.getenv("RENAMARR_DRY_RUN", "false").lower()
+        if dry_run not in {"true", "false"}:
+            raise SystemExit("RENAMARR_DRY_RUN must be true or false")
+        self._dry_run = dry_run == "true"
         self._health_reporter = HealthReporter()
         self._logging_configurator = LoggingConfigurator()
         self._settings = TelemetrySettings.from_environment()
@@ -106,6 +110,7 @@ class Main:
                 attributes={
                     "renamarr.service": service.value,
                     "renamarr.instance": redact(config.name),
+                    "renamarr.dry_run": self._dry_run,
                 },
                 record_exception=False,
                 set_status_on_exception=False,
@@ -124,6 +129,7 @@ class Main:
                     result = Renamarr(
                         name=config.name,
                         adapter=adapter,
+                        dry_run=self._dry_run,
                         analyze_files=config.renamarr.analyze_files,
                         rename_folders=config.renamarr.rename_folders,
                         command_polling=config.renamarr.command_polling,

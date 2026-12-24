@@ -4,17 +4,19 @@
 
 Renamarr keeps existing series and movies in sync with your Sonarr and Radarr naming rules. It can refresh media information after transcoding, rename files and folders, and verify the results across multiple instances.
 
-The documentation site launches with v5.1.0. You can also [browse the guides in this repository](docs/index.md).
+You can also [browse the guides in this repository](docs/index.md).
 
 **[Release documentation](https://hollanbm.github.io/renamarr/)** · [Preview for main](https://hollanbm.github.io/renamarr/preview/) · [Configuration](https://hollanbm.github.io/renamarr/configuration/) · [Troubleshooting](https://hollanbm.github.io/renamarr/operations/troubleshooting/)
 
 ## Quick start with Docker
 
-1. Save the [example configuration and Compose file](https://hollanbm.github.io/renamarr/getting-started/installation/) as `config.yml` and `docker-compose.yml` in the same directory.
-2. Remove unused instances, supply your service URLs and [API keys](https://hollanbm.github.io/renamarr/configuration/api-keys/), and review your naming rules. Enabled jobs can rename files immediately.
-3. Run `docker compose up -d` and check `docker compose logs -f renamarr`.
+> **5.1.0 ignores `RENAMARR_DRY_RUN` and can rename files immediately.** Dry-run support targets 5.2.0. While that release is pending, use a build that includes this feature.
 
-Jobs repeat hourly by default. You can [change the interval](https://hollanbm.github.io/renamarr/configuration/scheduling/) or [run once with an external scheduler](https://hollanbm.github.io/renamarr/getting-started/external-scheduler/).
+1. Follow the [starter guide](docs/getting-started/installation.md) and save the [configuration](example/config.yml.example) and [Compose file](example/docker-compose.yml) as `config.yml` and `docker-compose.yml` in the same directory.
+2. Remove unused instances, supply your service URLs and [API keys](docs/configuration/api-keys/index.md), and keep `RENAMARR_DRY_RUN: "true"`.
+3. Run `docker compose up -d` and review `docker compose logs -f renamarr`. Set the flag to `"false"` and recreate the container only when ready to apply changes.
+
+Jobs repeat hourly by default. You can [change the interval](https://hollanbm.github.io/renamarr/configuration/scheduling/) or use a complete example for [external scheduling](example/external-scheduler/), [file logging](example/file-logging/) or [Docker secrets](example/docker-secrets/).
 
 ## Contributing
 

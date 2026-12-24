@@ -19,6 +19,7 @@ The Compose file needs to pass the variable into the container. This example sto
 ```yaml
 services:
   renamarr:
+    container_name: renamarr
     environment:
       RADARR_API_KEY: ${RADARR_API_KEY:?Set RADARR_API_KEY}
 ```

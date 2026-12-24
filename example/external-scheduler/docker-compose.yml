@@ -1,22 +1,12 @@
 services:
   renamarr:
     container_name: renamarr
-    image: ghcr.io/hollanbm/renamarr:latest
-    # user: 1000:1000  # If file logging is enabled, match the host user to avoid permission issues.
+    image: ghcr.io/hollanbm/renamarr:5.2.0
+    environment:
+      RENAMARR_DRY_RUN: 'true'
     read_only: true
     restart: 'no'
     tmpfs:
       - /tmp
     volumes:
       - ./config.yml:/config/config.yml:ro
-      # - ./logs:/logs:rw  # Create this directory before enabling persistent file logs.
-    # To use api_key_file, uncomment both secrets sections for the keys you need.
-    # secrets:
-    #   - sonarr_api_key
-    #   - radarr_api_key
-
-# secrets:
-#   sonarr_api_key:
-#     file: ${SONARR_API_KEY_FILE:-/path/to/secret/sonarr_api_key}
-#   radarr_api_key:
-#     file: ${RADARR_API_KEY_FILE:-/path/to/secret/radarr_api_key}

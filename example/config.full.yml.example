@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hollanbm/renamarr/main/docs/config.schema.json
+
+# Each service is optional. If included, list at least one instance.
+# Both services accept the same options. The job settings below show their defaults.
+sonarr:
+  - name: tv                         # Required. Used in logs and log filenames.
+    url: https://sonarr.example.org  # Required. Must be reachable from Renamarr.
+    api_key: ${SONARR_API_KEY}       # Supply this variable or use api_key_file instead.
+
+    renamarr:
+      enabled: false          # Set to true to run at startup.
+      analyze_files: false    # Refresh media information before live renames.
+      rename_folders: false   # Include series or movie folders.
+      log_to_file: false      # Also write to LOG_DIR/sonarr/tv.log.
+
+      # Deprecated hourly_job applies only if schedule.enabled is absent.
+      schedule:
+        enabled: true         # Set to false to run this job only once.
+        # Omitted or empty interval means one hour. Otherwise missing units are zero.
+        # Use whole numbers. The total must be positive for recurring jobs and at most 30 days.
+        interval:
+          days: 0
+          hours: 1
+          minutes: 0
+
+      # Positive whole seconds per command. The check interval cannot exceed the timeout.
+      command_polling:
+        timeout_seconds: 120
+        check_interval_seconds: 3
+
+radarr:
+  - name: movies
+    url: https://radarr.example.org
+    # Choose one key source even for disabled jobs. Relative paths start beside config.yml.
+    api_key_file: /run/secrets/radarr_api_key
+    # Omitting renamarr gives this instance the same defaults as above.
