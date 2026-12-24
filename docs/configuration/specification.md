@@ -16,7 +16,7 @@ To preview a library, set `renamarr.enabled: true` on its instance and set `RENA
 
 ## Editor validation
 
-Add it to an existing `config.yml` to enable completion and validation in editors that use the YAML language server.
+The examples include this comment on the first line. Add it to an existing `config.yml` to enable completion and validation in editors that use the YAML language server.
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/hollanbm/renamarr/main/docs/config.schema.json
