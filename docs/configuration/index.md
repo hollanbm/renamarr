@@ -22,4 +22,4 @@ sonarr:
 | [Logging](logging/index.md)             | Log levels, file locations, rotation and retention             |
 | [OpenTelemetry](opentelemetry/index.md) | Optional OTLP log export, tracing and correlation              |
 
-For complete examples, see [recurring jobs](../getting-started/installation.md) and [external scheduling](../getting-started/external-scheduler.md).
+See [Examples](../examples/index.md) for complete configuration and Compose files for recurring jobs, external scheduling, file logging and Docker secrets.

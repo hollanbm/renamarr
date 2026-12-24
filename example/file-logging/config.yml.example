@@ -1,0 +1,14 @@
+sonarr:
+  - name: tv
+    url: https://sonarr.example.org
+    api_key: not-a-real-api-key
+    renamarr:
+      enabled: true
+      log_to_file: true
+radarr:
+  - name: movies
+    url: https://radarr.example.org
+    api_key: not-a-real-api-key
+    renamarr:
+      enabled: true
+      log_to_file: true

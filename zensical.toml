@@ -12,6 +12,12 @@ nav = [
     "getting-started/installation.md",
     "getting-started/external-scheduler.md",
   ] },
+  { "Examples" = [
+    "examples/index.md",
+    "examples/external-scheduler.md",
+    "examples/file-logging.md",
+    "examples/docker-secrets.md",
+  ] },
   { "Configuration" = [
     "configuration/index.md",
     "configuration/instances.md",

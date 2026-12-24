@@ -1,0 +1,14 @@
+services:
+  renamarr:
+    container_name: renamarr
+    image: ghcr.io/hollanbm/renamarr:5.2.0
+    environment:
+      RENAMARR_DRY_RUN: 'true'
+    user: 1000:1000
+    read_only: true
+    restart: unless-stopped
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./config.yml:/config/config.yml:ro
+      - ./logs:/logs:rw

@@ -9,6 +9,7 @@ Renamarr asks Sonarr and Radarr to rename existing media using the naming rules 
 | Keep my library up to date automatically | [Run a recurring Docker job](getting-started/installation.md)      |
 | Run once from cron or another scheduler  | [Use an external scheduler](getting-started/external-scheduler.md) |
 | Manage several libraries                 | [Configure instances](configuration/instances.md)                  |
+| Save logs or mount API keys as files     | [Browse examples](examples/index.md)                               |
 
 ## What happens on each run?
 

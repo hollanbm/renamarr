@@ -1,29 +1,16 @@
-# For each instance, keep api_key or replace it with api_key_file.
 sonarr:
   - name: tv
-    url: https://sonarr.tld:8989
+    url: https://sonarr.example.org
     api_key: not-a-real-api-key
-    # Uncomment if using environment variables, or secrets for api keys
-    # api_key: ${SONARR_API_KEY}
-    # api_key_file: /run/secrets/sonarr_api_key
     renamarr:
       enabled: true
-      analyze_files: true
-      rename_folders: false
-      log_to_file: false
       schedule:
         enabled: false
 radarr:
-  - name: radarr
-    url: https://radarr.tld:7878
+  - name: movies
+    url: https://radarr.example.org
     api_key: not-a-real-api-key
-    # Uncomment if using environment variables, or secrets for api keys
-    # api_key: ${RADARR_API_KEY}
-    # api_key_file: /run/secrets/radarr_api_key
     renamarr:
       enabled: true
-      analyze_files: false
-      rename_folders: false
-      log_to_file: false
       schedule:
         enabled: false

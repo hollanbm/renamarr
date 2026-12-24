@@ -20,7 +20,7 @@ Keep your existing [API key source](../api-keys/index.md). Renamarr writes files
 
 ## Persist files with Docker Compose
 
-Create a writable `logs` directory beside your Compose file. Uncomment the log mount in the [installation example](../../getting-started/installation.md#docker-compose) or add it alongside the existing configuration mount.
+Create a writable `logs` directory beside your Compose file. Add the log mount alongside the existing configuration mount, or copy both files from the [file logging example](../../examples/file-logging.md).
 
 ```yaml
 services:

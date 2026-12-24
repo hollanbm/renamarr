@@ -55,7 +55,8 @@ def test_build_uses_channel_settings_and_matching_pages(
         else:
             generated, original = paths
             assert original == "example"
-            for file in ("docker-compose.yml", "external-scheduler/docker-compose.yml"):
+            for source in Path(original).rglob("docker-compose.yml"):
+                file = source.relative_to(original)
                 assert (
                     f"ghcr.io/hollanbm/renamarr:{tag}"
                     in (Path(generated) / file).read_text()

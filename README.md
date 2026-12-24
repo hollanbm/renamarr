@@ -16,7 +16,7 @@ You can also [browse the guides in this repository](docs/index.md).
 2. Remove unused instances, supply your service URLs and [API keys](docs/configuration/api-keys/index.md), and keep `RENAMARR_DRY_RUN: "true"`.
 3. Run `docker compose up -d` and review `docker compose logs -f renamarr`. Set the flag to `"false"` and recreate the container only when ready to apply changes.
 
-Jobs repeat hourly by default. You can [change the interval](https://hollanbm.github.io/renamarr/configuration/scheduling/) or [run once with an external scheduler](https://hollanbm.github.io/renamarr/getting-started/external-scheduler/).
+Jobs repeat hourly by default. You can [change the interval](https://hollanbm.github.io/renamarr/configuration/scheduling/) or use a complete example for [external scheduling](example/external-scheduler/), [file logging](example/file-logging/) or [Docker secrets](example/docker-secrets/).
 
 ## Contributing
 

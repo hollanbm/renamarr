@@ -84,18 +84,23 @@ def test_mobile_table_can_scroll_to_the_last_column(page: Page, channel: str) ->
 
 
 @pytest.mark.parametrize(
-    ("guide", "folder"),
-    [("installation", ""), ("external-scheduler", "external-scheduler")],
+    "folder", ["", "external-scheduler", "file-logging", "docker-secrets"]
 )
 @pytest.mark.only_browser("chromium")
 def test_guide_copies_exact_configuration_and_compose_examples(
-    page: Page, channel: str, guide: str, folder: str
+    page: Page, channel: str, folder: str, routes: list[str]
 ) -> None:
     examples = Path("example")
+    guide = f"examples/{folder}" if folder else "getting-started/installation"
     if channel == "/renamarr/":
         examples = Path(os.getenv("DOCS_RELEASE_EXAMPLES", "example"))
+        if f"{channel}examples/" not in routes:
+            if not (examples / folder).is_dir():
+                pytest.skip("This release predates the example")
+            if folder:
+                guide = f"getting-started/{folder}"
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-    page.goto(f"{channel}getting-started/{guide}/")
+    page.goto(f"{channel}{guide}/")
     for index, name in enumerate(("config.yml.example", "docker-compose.yml")):
         expected = (examples / folder / name).read_text().strip()
         if name == "docker-compose.yml":

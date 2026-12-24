@@ -6,9 +6,9 @@ Preview file and folder names before applying changes. You need a running Sonarr
 
 ## Configure your libraries
 
-1. Save the example below as `config.yml` next to `docker-compose.yml`.
-2. Remove unused instances. Set each remaining `url` and [API key](../configuration/api-keys/index.md). Inside a container, `localhost` refers to that container.
-3. Review the [instance settings](../configuration/instances.md). The example enables file analysis and logging for some libraries. If you keep file logging enabled, configure the writable volume below.
+1. Save this example as `config.yml` in a private directory outside version control.
+2. Keep the `sonarr` block for TV, the `radarr` block for movies, or both.
+3. Replace each `url` and `api_key` with the service's address and [API key](../configuration/api-keys/index.md). Inside a container, `localhost` refers to that container.
 
 ```yaml
 --8<-- "config.yml.example"
@@ -16,11 +16,13 @@ Preview file and folder names before applying changes. You need a running Sonarr
 
 ## Docker Compose
 
-Save this as `docker-compose.yml`. Keep `RENAMARR_DRY_RUN` set to `"true"`. For file logging, create `logs/`, uncomment the log mount and make the directory writable by the [container user](../operations/docker.md).
+Save this as `docker-compose.yml` beside `config.yml`. Keep `RENAMARR_DRY_RUN` set to `"true"`. The [default settings](../configuration/instances.md#job-options) check files hourly and send logs to the terminal. File analysis and folder renaming are off.
 
 ```yaml
 --8<-- "docker-compose.yml"
 ```
+
+For other setups, see the [complete examples](../examples/index.md) for [external scheduling](../examples/external-scheduler.md), [file logging](../examples/file-logging.md) and [Docker secrets](../examples/docker-secrets.md).
 
 ## Start and check the first run
 
@@ -40,7 +42,7 @@ Would rename file
 Dry run complete
   Items checked      120
   Files to rename    8
-  Folders to rename  2
+  Folders to rename  0
   Failures           0
 ```
 
