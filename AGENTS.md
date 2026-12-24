@@ -12,6 +12,11 @@ Guidance on how to navigate and modify this codebase.
 - Update the relevant Markdown in docs/ whenever behavior or features change. Keep README.md focused on the introduction, quick start and documentation links. Run `mise run docs-build` and `mise run docs-preview` after documentation changes.
 - Diagnose bugs before patching: avoid speculative “symptom” fixes. When behaviour is unclear, instrument or reproduce minimally to identify the exact cause before landing code changes; prefer root-cause fixes over defensive clean-ups.
 
+## Documentation style
+
+- Write `README.md` and the guides in `docs/` for users on the latest release. Prior releases are unsupported. Keep version numbers, feature history and compatibility warnings in the release notes.
+- Give direct instructions, show the simplest command for the task and explain how to check the result. For example, tell readers to run `docker compose logs -f renamarr` and look for `Dry run complete` with zero failures for each library.
+
 ## Documentation publishing
 
 - On pushes to `main`, `.github/workflows/docs.yaml` builds the preview site (`/preview/`) from `main` and the release site (`/`) from the latest stable release tag. Both sites deploy together, but newly merged instructions appear only in preview until a stable release includes them.
