@@ -1,4 +1,5 @@
 [pytest]
+pythonpath = ["../.."]
 addopts = [
   "--import-mode=importlib",
   "--output=output/playwright/results",

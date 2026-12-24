@@ -52,11 +52,11 @@ run = "uv run --locked --isolated --only-group docs zensical serve"
 
 [tasks.docs-build]
 description = "Build and validate release documentation"
-run = "uv run --locked --isolated --only-group docs python scripts/build_docs.py release"
+run = "uv run --locked --isolated --only-group docs python -m scripts.build_docs release"
 
 [tasks.docs-preview]
 description = "Build and validate preview documentation"
-run = "uv run --locked --isolated --only-group docs python scripts/build_docs.py preview"
+run = "uv run --locked --isolated --only-group docs python -m scripts.build_docs preview"
 
 [tasks.docs-test]
 description = "Test both documentation channels in Chromium, Firefox and WebKit"

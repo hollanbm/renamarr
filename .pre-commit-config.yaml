@@ -83,5 +83,5 @@ repos:
         name: Test documentation
         entry: mise run docs-test
         language: system
-        files: ^(docs/|example/|overrides/|tests/docs/|zensical\.toml$|scripts/build_docs\.py$)
+        files: ^(docs/|example/|overrides/|tests/docs/|zensical\.toml$|scripts/(build_docs|docs_releases|docs_site)\.py$)
         pass_filenames: false

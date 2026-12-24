@@ -1,6 +1,6 @@
 [project]
 site_name = "Renamarr"
-site_url = "https://hollanbm.github.io/renamarr/"
+site_url = "https://hollanbm.github.io/renamarr/docs/"
 site_dir = "site/release"
 site_description = "Keep Sonarr and Radarr files and folders in sync with your naming rules."
 repo_url = "https://github.com/hollanbm/renamarr"

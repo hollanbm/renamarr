@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   # The github-pages environment allows deployments from main but excludes tags.
-  # A stable release triggers a fresh run on main to publish both channels.
+  # A stable release triggers a fresh run on main to publish all versions.
   publish-release:
     if: github.event_name == 'release' && !github.event.release.prerelease
     runs-on: ubuntu-latest
@@ -44,73 +44,52 @@ jobs:
         with:
           ref: ${{ github.ref == 'refs/heads/main' && github.ref || github.sha }}
           path: preview
-          # The release worktree needs access to tags outside the checked-out commit.
+          # Fetch all releases for detached documentation worktrees.
           fetch-depth: 0
           persist-credentials: false
 
-      # PRs and prereleases test both channels from the same commit without publishing.
-      # On main, only preview gets newly merged content. The release site stays
-      # on the latest stable tag until the next stable release.
-      - name: Select documentation revisions
+      - name: Discover published documentation releases
         id: sources
         working-directory: preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          revision=HEAD
-          version=$(git rev-parse --short HEAD)
-          publish=false
           if [[ $GITHUB_REF == refs/heads/main ]]; then
-            version=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-            revision="refs/tags/$version"
-            publish=true
+            endpoint="repos/$GITHUB_REPOSITORY/releases"
+            gh api "$endpoint/latest" --jq .tag_name > ../releases.txt
+            gh api --paginate "$endpoint?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' >> ../releases.txt
+            echo "version=$(head -n 1 ../releases.txt)" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
-
-          git worktree add --detach ../release "$revision"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           working-directory: preview
           enable-cache: false
 
-      # Both builds use the preview checkout's Python builder and locked dependencies.
-      # The working directory selects each channel's docs, configuration and examples.
-      # OTHER_DOCS lets the channel switcher find matching pages in the other checkout.
-      - name: Build release documentation
-        working-directory: release
-        env:
-          DOCS_VERSION: ${{ steps.sources.outputs.version }}
-          OTHER_DOCS: ../preview/docs
-        run: uv run --project ../preview --locked --isolated --only-group docs python ../preview/scripts/build_docs.py release
-
-      - name: Build preview documentation
+      # PRs and prereleases validate both channels from the current checkout.
+      - name: Build and assemble documentation
         working-directory: preview
-        env:
-          OTHER_DOCS: ../release/docs
-        run: uv run --locked --isolated --only-group docs python scripts/build_docs.py preview
-
-      # Test the exact layout Pages will serve so browser checks catch broken
-      # links between the release site at the root and the preview under /preview/.
-      - name: Assemble both channels
         run: |
-          mv release/site/release public
-          mv preview/site/preview public/preview
+          args=()
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
+            args=(--releases ../releases.txt)
+          fi
+          uv run --locked --isolated --only-group docs python -m scripts.build_docs pages "${args[@]}"
 
       - name: Test the Pages artifact in Chromium, Firefox and WebKit
         working-directory: preview
         shell: bash
         env:
-          DOCS_SITE: ../public
-          DOCS_RELEASE_EXAMPLES: ../release/example
+          DOCS_SITE: site/pages
           RELEASE_VERSION: ${{ steps.sources.outputs.version }}
         run: |
           uv run --locked --isolated --only-group docs-test playwright install --with-deps --only-shell chromium firefox webkit
           mkdir -p output/playwright
           {
             echo "preview $(git rev-parse HEAD)"
-            echo "release $RELEASE_VERSION $(git -C ../release rev-parse HEAD)"
+            echo "release ${RELEASE_VERSION:-working tree}"
             uv run --locked --isolated --only-group docs-test playwright --version
             uv run --locked --isolated --only-group docs-test playwright install --list
             uv run --locked --isolated --only-group docs-test pytest tests/docs -v -n 3 \
@@ -139,7 +118,7 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         if: steps.sources.outputs.publish == 'true'
         with:
-          path: public
+          path: preview/site/pages
 
   # Only this job needs permission to publish the tested Pages artifact.
   deploy:
@@ -153,6 +132,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy both channels
+      - name: Deploy documentation
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

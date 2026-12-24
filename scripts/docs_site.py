@@ -20,8 +20,8 @@ def _redirects(source: Path, destination: Path, prefix: str) -> None:
 <title>Documentation moved</title>
 <meta name="robots" content="noindex">
 <link rel="canonical" href="https://hollanbm.github.io{target}">
-<script>location.replace(document.querySelector('link[rel=canonical]').pathname + location.search + location.hash)</script>
-<meta http-equiv="refresh" content="0; url={target}">
+<script>location.replace(new URL(document.querySelector('link[rel=canonical]').href).pathname + location.search + location.hash)</script>
+<noscript><meta http-equiv="refresh" content="0; url={target}"></noscript>
 </head><body><a href="{target}">Continue to the documentation</a></body></html>
 """,
             encoding="utf-8",

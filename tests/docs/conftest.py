@@ -4,11 +4,12 @@ from collections.abc import Iterator
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from shutil import copytree
 from threading import Thread
 
 import pytest
 from playwright.sync_api import Page
+
+from scripts.docs_site import assemble
 
 
 @pytest.fixture(scope="session")
@@ -17,8 +18,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     if artifact := os.getenv("DOCS_SITE"):
         project.symlink_to(Path(artifact).resolve(), target_is_directory=True)
     else:
-        copytree("site/release", project)
-        copytree("site/preview", project / "preview")
+        assemble(project, Path("site/release"), Path("site/preview"), {}, "")
     return project
 
 
@@ -50,7 +50,9 @@ def checked_page(page: Page, base_url: str) -> Iterator[Page]:
     assert not errors, errors
 
 
-@pytest.fixture(params=["/renamarr/", "/renamarr/preview/"], ids=["release", "preview"])
+@pytest.fixture(
+    params=["/renamarr/docs/", "/renamarr/docs/main/"], ids=["release", "preview"]
+)
 def channel(request: pytest.FixtureRequest) -> str:
     return request.param
 
@@ -59,5 +61,6 @@ def channel(request: pytest.FixtureRequest) -> str:
 def routes(project: Path) -> list[str]:
     return sorted(
         f"/{file.relative_to(project.parent).as_posix().removesuffix('index.html')}"
-        for file in project.rglob("index.html")
+        for file in (project / "docs").rglob("index.html")
+        if 'http-equiv="refresh"' not in file.read_text()
     )
