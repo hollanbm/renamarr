@@ -4,13 +4,13 @@
 
 | Image tag     | Use                                                                |
 | ------------- | ------------------------------------------------------------------ |
-| `latest`      | Most recent stable release. Check dry-run support before using it. |
+| `latest`      | Most recent stable release.                                        |
 | A release tag | Pin a specific release, including a prerelease.                    |
 | `main`        | Follow changes on the main branch using the preview documentation. |
 
 Tags ending in `-dev` are for troubleshooting. Publishing a prerelease leaves `latest` and `latest-dev` unchanged.
 
-The release guides pin the release image. Preview guides use `main`. **5.1.0 ignores `RENAMARR_DRY_RUN`.** Upgrade to a build with [dry-run support](../getting-started/installation.md#how-dry-runs-work) before previewing.
+The release guides pin the matching release image. The repository and preview examples use `main`.
 
 ## Read-only root filesystem
 

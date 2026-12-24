@@ -2,8 +2,6 @@
 
 Preview file and folder names before applying changes. You need a running Sonarr or Radarr instance that the container can reach. Jobs start immediately and repeat hourly by default.
 
-> **Upgrade before relying on dry runs.** Renamarr 5.1.0 ignores `RENAMARR_DRY_RUN` and can change your library immediately. Dry-run support targets 5.2.0. While that release is pending, use a [local build](../local-development/running-locally.md#build-a-container-image) containing this change or a preview image known to include it. Never substitute an older image if the pull fails.
-
 ## Configure your libraries
 
 1. Save this example as `config.yml` in a private directory outside version control.

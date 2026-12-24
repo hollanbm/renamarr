@@ -20,7 +20,7 @@ Keep automatic restarts disabled so Docker leaves the job stopped after it finis
 
 ## Try one run
 
-Use an image with [dry-run support](../getting-started/installation.md#how-dry-runs-work). **5.1.0 ignores the flag.** Run this command in the directory containing both files.
+Preview the proposed renames from the directory containing both files.
 
 ```shell
 docker compose run --rm renamarr

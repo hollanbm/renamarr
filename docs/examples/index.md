@@ -9,6 +9,6 @@ Choose one setup and save its `config.yml` and `docker-compose.yml` in the same 
 | Keep a separate log file for each library on the host      | [Save logs to disk](file-logging.md)                     |
 | Read API keys from mounted files                           | [Use Docker secrets](docker-secrets.md)                  |
 
-Every example starts with [dry runs](../getting-started/installation.md#how-dry-runs-work) enabled. **Version 5.1.0 ignores this setting.** Use a build that supports dry runs before starting the container.
+Every example starts with [dry runs](../getting-started/installation.md#how-dry-runs-work) enabled.
 
 See the [full configuration specification](../configuration/specification.md) for every option, its default and the JSON Schema for editors.

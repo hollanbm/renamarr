@@ -2,8 +2,6 @@
 
 Choose this mode to have cron or another scheduler start each run. Every enabled job runs once when the container starts.
 
-> **Upgrade before relying on dry runs.** Version 5.1.0 ignores `RENAMARR_DRY_RUN` and can rename files immediately. While 5.2.0 is pending, use only a build that includes [dry-run support](installation.md#how-dry-runs-work).
-
 ## Configuration
 
 For a new setup, copy both files from the [external scheduler example](../examples/external-scheduler.md). If you already run Renamarr, stop the recurring container with `docker compose stop renamarr` before switching to an external scheduler.

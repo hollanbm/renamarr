@@ -12,7 +12,7 @@ Use one [API key source](api-keys/index.md) per instance. This file expects a `S
 --8<-- "config.full.yml.example"
 ```
 
-To preview a library, set `renamarr.enabled: true` on its instance and set `RENAMARR_DRY_RUN: "true"` in the Compose service's environment. **5.1.0 ignores the dry-run flag.** [Upgrade to a supporting build](../getting-started/installation.md#how-dry-runs-work) before enabling jobs.
+To [preview a library](../getting-started/installation.md#how-dry-runs-work), set `renamarr.enabled: true` on its instance and set `RENAMARR_DRY_RUN: "true"` in the Compose service's environment.
 
 ## Editor validation
 
