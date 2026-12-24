@@ -276,49 +276,49 @@ url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881727
 provenance = "github-attestations"
 
 [[tools.ty]]
-version = "1.4.0"
+version = "1.5.0"
 backend = "aqua:astral-sh/ty"
 
 [tools.ty."platforms.linux-arm64"]
-checksum = "sha256:b2185a4dff24defd8e21841d9767ccf6692649afcaaa5cc363c363cf7912de17"
-url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/862406586"
+checksum = "sha256:c36bc9968dcc9dd8788bd220eef0b3d988e9e160cb4326ef43fb2796466eddd2"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895251932"
 provenance = "github-attestations"
 
 [tools.ty."platforms.linux-arm64-musl"]
-checksum = "sha256:ed89cfcc99dad10d147f4c5213232ceff1a8a4add2186dbde65ff560a16f27ac"
-url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/862406601"
+checksum = "sha256:d346323aa67b1d38c0f4479ba7d649058e3affa90287ea03a42788a93dc2e431"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895251935"
 provenance = "github-attestations"
 
 [tools.ty."platforms.linux-x64"]
-checksum = "sha256:73f8cb4e670ea6467568dc3d2314b8180794b32fe8cfa61e983465df8598dc15"
-url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/862406911"
+checksum = "sha256:de0fbbcdecc1de7c6afc6f27719e342786113836ee1dc493c998b5a311e95e2e"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895252428"
 provenance = "github-attestations"
 
 [tools.ty."platforms.linux-x64-musl"]
-checksum = "sha256:80ec879076c2c97f33c19f22600ea3a60bc9bf631703beb4d17bfbb8fea7cb01"
-url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/862406969"
+checksum = "sha256:5e399a0d6299b2781657aa3fe1602d3ec18d47a39a262dd31f00be56be0a0023"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895252448"
 provenance = "github-attestations"
 
 [tools.ty."platforms.macos-arm64"]
-checksum = "sha256:da95ca55f223889a881a1626369d627649fb89295bef5e9116ee866011f7e316"
-url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/862406536"
+checksum = "sha256:96d7d389ffea673a1e5e2c4123a47eb59ea5726af0ffa120f9f7e3925afc2d0b"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895251829"
 provenance = "github-attestations"
 
 [tools.ty."platforms.macos-x64"]
-checksum = "sha256:39d5c84b3e09f443fa3af7b2a5440d53169c40e13252fdbfd8fe8920031aad6b"
-url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/862406868"
+checksum = "sha256:64919a4531c11e0af258d966fd0f87cb8e9db60d708885be50be695f2dce80ca"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895252355"
 provenance = "github-attestations"
 
 [tools.ty."platforms.windows-x64"]
-checksum = "sha256:978f7b9323fca20230151fd412d38a385222dc17c7c643552f6c8be4a583359f"
-url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-x86_64-pc-windows-msvc.zip"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/862406898"
+checksum = "sha256:6178f2e7631fff8021a6cdcb89a0720ea5139c73a90c765988e75d6fbba5da41"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895252377"
 provenance = "github-attestations"
 
 [[tools.uv]]
