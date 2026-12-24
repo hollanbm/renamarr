@@ -20,10 +20,10 @@ Keep automatic restarts disabled so Docker leaves the job stopped after it finis
 
 ## Try one run
 
-From the directory containing both files, pull the example image and run a single [dry run](../getting-started/installation.md#how-dry-runs-work).
+Preview the proposed renames from the directory containing both files.
 
 ```shell
-docker compose run --rm --pull always renamarr
+docker compose run --rm renamarr
 ```
 
 Check for `Dry run complete` for each library.

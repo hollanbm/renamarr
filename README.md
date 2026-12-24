@@ -10,11 +10,9 @@ You can also [browse the guides in this repository](docs/index.md).
 
 ## Quick start with Docker
 
-> **Pull the image before starting Renamarr.** The repository examples use `main`. Older images can ignore `RENAMARR_DRY_RUN` and rename files immediately.
-
 1. Follow the [starter guide](docs/getting-started/installation.md) and save the [configuration](example/config.yml.example) and [Compose file](example/docker-compose.yml) as `config.yml` and `docker-compose.yml` in the same directory.
 2. Remove unused instances, supply your service URLs and [API keys](docs/configuration/api-keys/index.md), and keep `RENAMARR_DRY_RUN: "true"`.
-3. Run `docker compose up -d --pull always` and review `docker compose logs -f renamarr`.
+3. Start Renamarr with `docker compose up -d`. Review the proposed renames with `docker compose logs -f renamarr`.
 4. Set the flag to `"false"` and recreate the container only when ready to apply changes.
 
 Jobs repeat hourly by default. You can [change the interval](https://hollanbm.github.io/renamarr/configuration/scheduling/) or use a complete example for [external scheduling](example/external-scheduler/), [file logging](example/file-logging/) or [Docker secrets](example/docker-secrets/).

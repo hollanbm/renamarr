@@ -4,13 +4,13 @@
 
 | Image tag     | Use                                                                |
 | ------------- | ------------------------------------------------------------------ |
-| `latest`      | Most recent stable release. Check dry-run support before using it. |
+| `latest`      | Most recent stable release.                                        |
 | A release tag | Pin a specific release, including a prerelease.                    |
 | `main`        | Follow changes on the main branch using the preview documentation. |
 
 Tags ending in `-dev` are for troubleshooting. Publishing a prerelease leaves `latest` and `latest-dev` unchanged.
 
-The release guides pin the matching release image. The repository and preview examples use `main`. Before starting a [dry run](../getting-started/installation.md#how-dry-runs-work), pull the image shown in your Compose file. Older images can ignore `RENAMARR_DRY_RUN` and rename files immediately.
+The release guides pin the matching release image. The repository and preview examples use `main`.
 
 ## Read-only root filesystem
 

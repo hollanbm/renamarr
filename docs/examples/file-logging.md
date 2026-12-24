@@ -20,10 +20,10 @@ Create a `logs` directory beside the Compose file. On Linux, run `id -u` and `id
 
 ## Check the files
 
-From the directory containing both files, pull the example image and start Renamarr in [dry-run mode](../getting-started/installation.md#how-dry-runs-work).
+Start Renamarr from the directory containing both files.
 
 ```shell
-docker compose up -d --pull always
+docker compose up -d
 docker compose logs -f renamarr
 ```
 
