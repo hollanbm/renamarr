@@ -77,7 +77,7 @@ repos:
         name: pytest
         entry: uv run --frozen --group test pytest
         language: system
-        files: ^(src/|scripts/|tests/|pyproject\.toml|uv\.lock)
+        files: ^(src/|scripts/|tests/|pyproject\.toml|uv\.lock|docs/config\.schema\.json$|example/.*\.yml\.example$)
         pass_filenames: false
       - id: docs-test
         name: Test documentation

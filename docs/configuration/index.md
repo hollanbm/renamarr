@@ -15,6 +15,7 @@ sonarr:
 
 | Section                                 | What you can configure                                         |
 | --------------------------------------- | -------------------------------------------------------------- |
+| [Full specification](specification.md)  | Annotated YAML, editor schema and environment variables        |
 | [Instances](instances.md)               | Sonarr and Radarr connections, enabled jobs and rename options |
 | [API keys](api-keys/index.md)           | Authentication for each instance                               |
 | [Scheduling](scheduling.md)             | Recurring intervals and one-off jobs                           |

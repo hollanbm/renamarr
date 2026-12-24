@@ -10,6 +10,12 @@ Edit Markdown under `docs/`. Use relative links to the target Markdown files, in
 
 The [installation guide](../getting-started/installation.md) includes the two files at the root of `example/`. Each [example page](../examples/index.md) includes `config.yml.example` and `docker-compose.yml` from its own subdirectory. Edit the tracked files to update the copyable examples. The preview build substitutes the `main` image tag. Published release builds use the release tag. Local release builds keep the checked-in tag.
 
+## Maintain the configuration specification
+
+When changing `src/config_schema.py`, update the annotated defaults in `example/config.full.yml.example` and the [editor schema](../config.schema.json) together. The [full specification](../configuration/specification.md) includes the YAML directly. Update its environment tables when process settings change.
+
+Run `uv run --group test pytest --no-cov tests/test_config_specification.py` for a focused check. It validates every example against both schemas and compares the supported fields and defaults. The full test suite also runs these checks.
+
 ## Preview and build
 
 | Task                    | Result                                                                                   |

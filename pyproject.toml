@@ -36,6 +36,7 @@ docs-test = [
   "pytest-xdist==3.9.0",
 ]
 test = [
+  "jsonschema==4.26.0",
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
   "pytest-mock==3.17.0",

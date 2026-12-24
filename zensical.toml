@@ -20,6 +20,7 @@ nav = [
   ] },
   { "Configuration" = [
     "configuration/index.md",
+    "configuration/specification.md",
     "configuration/instances.md",
     { "API keys" = [
       "configuration/api-keys/index.md",

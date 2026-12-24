@@ -1,0 +1,129 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Renamarr configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "sonarr": {
+      "description": "Sonarr instances for TV series. Omit if unused.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/instance" }
+    },
+    "radarr": {
+      "description": "Radarr instances for movies. Omit if unused.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/instance" }
+    }
+  },
+  "definitions": {
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url"],
+      "oneOf": [
+        { "required": ["api_key"] },
+        { "required": ["api_key_file"] }
+      ],
+      "properties": {
+        "name": {
+          "description": "Instance name used in logs and filenames.",
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "description": "Service URL reachable from Renamarr.",
+          "type": "string",
+          "minLength": 1
+        },
+        "api_key": {
+          "description": "API key or environment variable reference. Omit when using api_key_file.",
+          "type": "string",
+          "pattern": "\\S",
+          "not": { "pattern": "[\\r\\n]" }
+        },
+        "api_key_file": {
+          "description": "Path to a UTF-8 file containing one key. Relative paths start beside config.yml.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "renamarr": { "$ref": "#/definitions/job" }
+      }
+    },
+    "job": {
+      "description": "Job options. Omitting this section disables the job.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Run this job at startup.",
+          "type": "boolean",
+          "default": false
+        },
+        "analyze_files": {
+          "description": "Refresh media information before a live rename.",
+          "type": "boolean",
+          "default": false
+        },
+        "rename_folders": {
+          "description": "Include series or movie folders in previews and live runs.",
+          "type": "boolean",
+          "default": false
+        },
+        "log_to_file": {
+          "description": "Write a per-instance log file in addition to stdout.",
+          "type": "boolean",
+          "default": false
+        },
+        "hourly_job": {
+          "description": "Deprecated. Use schedule.enabled, which takes precedence.",
+          "deprecated": true,
+          "type": "boolean"
+        },
+        "schedule": { "$ref": "#/definitions/schedule" },
+        "command_polling": { "$ref": "#/definitions/command_polling" }
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Repeat after the initial run. Set to false for a one-off job.",
+          "type": "boolean",
+          "default": true
+        },
+        "interval": {
+          "description": "An omitted or empty interval means one hour. Otherwise missing units are zero. The total must be positive for recurring jobs and cannot exceed 30 days.",
+          "type": "object",
+          "additionalProperties": false,
+          "default": { "days": 0, "hours": 1, "minutes": 0 },
+          "properties": {
+            "days": { "type": "integer", "minimum": 0, "maximum": 30, "default": 0 },
+            "hours": { "type": "integer", "minimum": 0, "maximum": 720, "default": 0 },
+            "minutes": { "type": "integer", "minimum": 0, "maximum": 43200, "default": 0 }
+          }
+        }
+      }
+    },
+    "command_polling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_seconds": {
+          "description": "Maximum wait for each service command in seconds.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 120
+        },
+        "check_interval_seconds": {
+          "description": "Seconds between checks. Cannot exceed timeout_seconds.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 3
+        }
+      }
+    }
+  }
+}
