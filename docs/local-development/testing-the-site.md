@@ -6,7 +6,7 @@ Run the full documentation suite from the repository root. It [builds both chann
 mise run docs-test
 ```
 
-Pre-commit runs `mise run docs-test` when you stage changes under `docs/`, `example/`, `overrides/` or `tests/docs/`, or edit `zensical.toml` or `scripts/build_docs.py`.
+Pre-commit runs `mise run docs-test` when you stage changes under `docs/`, `example/`, `overrides/` or `tests/docs/`, or edit `zensical.toml` or the documentation build scripts under `scripts/`.
 
 The first test run downloads the three browsers. Each of three pytest workers serves a copy of the site on a temporary loopback port. Browser tests use fresh contexts and block external requests. No running Renamarr instance or credentials are needed. The application tests run separately.
 
@@ -22,7 +22,7 @@ uv run --locked --isolated --only-group docs-test pytest tests/docs -k keyboard 
 
 ## Inspect failures
 
-CI tests the assembled site before uploading it to Pages. It sends the Playwright JUnit report to Codecov Test Analytics even when tests fail. These results do not affect Python code coverage.
+CI tests the assembled site before uploading it to Pages. Publishing runs also check tagged examples, the archived search index, the version picker and redirects from old bookmarks. If a build or test fails, the current deployment stays online. It sends the Playwright JUnit report to Codecov Test Analytics even when tests fail. These results do not affect Python code coverage.
 
 Find the report at `output/playwright/junit.xml` or download the artifact named `docs-tests-<run_id>-<run_attempt>` from the workflow run within seven days. Failed browser tests retain traces, videos and screenshots. To inspect a trace, run `uv run --locked --isolated --only-group docs-test playwright show-trace` and open the corresponding `trace.zip`.
 

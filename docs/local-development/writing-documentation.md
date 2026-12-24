@@ -29,6 +29,14 @@ These tasks run Zensical in an isolated uv environment. Both local builds use yo
 
 ## Publishing to GitHub Pages
 
-Pull requests and prereleases validate both channels from the same checkout. Pushes to `main` and stable releases publish both channels together after the tests pass.
+Pull requests and prereleases validate the current checkout without publishing. Pushes to `main` and stable releases rebuild the entire site. A stable release requests a workflow run on `main` so the deployment always uses the current build tools.
 
-The workflow runs `scripts/build_docs.py` from `main` in each checkout. The release build reads the latest stable tag's documentation, configuration and examples. The preview build reads those files from `main`. Each build uses `OTHER_DOCS` to find matching pages in the other channel and `DOCS_VERSION` or the short Git revision for its banner.
+| Image tag   | Documentation path under `/renamarr/` | Source                         |
+| ----------- | ------------------------------------- | ------------------------------ |
+| `latest`    | `docs/`                               | GitHub's latest stable release |
+| `main`      | `docs/main/`                          | The main branch                |
+| Release tag | `docs/archive/<tag>/`                 | The matching stable release    |
+
+The workflow lists published stable releases and checks out each tag that includes documentation in a temporary Git worktree. Each build uses the tag's guides, navigation and examples with the current version picker. The latest tag redirects to the matching page under `docs/`. When another stable release becomes latest, the previous tag automatically gets its own site.
+
+Open **Browse all releases** in the version picker to check the archive. Switch versions from a guide to open the same page or the selected version's homepage if the guide is missing. Older releases remain available for reference and are unsupported.

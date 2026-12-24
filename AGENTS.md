@@ -19,7 +19,7 @@ Guidance on how to navigate and modify this codebase.
 
 ## Documentation publishing
 
-- On pushes to `main`, `.github/workflows/docs.yaml` builds the preview site (`/preview/`) from `main` and the release site (`/`) from the latest stable release tag. Both sites deploy together, but newly merged instructions appear only in preview until a stable release includes them.
+- On pushes to `main` and stable releases, `.github/workflows/docs.yaml` publishes the latest stable tag under `/docs/`, the main branch under `/docs/main/` and published stable releases from `5.1.0` under `/docs/archive/<tag>/`. The latest tag redirects to `/docs/`. Rebuild historical guides from their tagged sources with the current shared template and builder.
 - Local builds use the working tree for both channels. When documenting unreleased features, check that preview examples use an image that supports them. The `main` image follows the branch, while `latest` follows the stable release.
 
 ## UV
