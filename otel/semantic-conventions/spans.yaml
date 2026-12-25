@@ -1,0 +1,274 @@
+file_format: definition/2
+
+attributes:
+  - key: http.request.header.content_type
+    type: string
+    brief: Content-Type of the Arr request.
+    note: Renamarr exports a single string under content_type. OpenTelemetry uses content-type with a string array.
+    stability: beta
+    examples:
+      - application/json
+  - key: http.response.header.content_type
+    type: string
+    brief: Content-Type of the Arr response.
+    note: Renamarr exports a single string under content_type. OpenTelemetry uses content-type with a string array.
+    stability: beta
+    examples:
+      - application/json
+
+attribute_groups:
+  - id: renamarr.result
+    visibility: internal
+    attributes:
+      - ref: renamarr.outcome
+        requirement_level: required
+      - ref: error.type
+        requirement_level: opt_in
+      - ref: exception.message
+        requirement_level: opt_in
+  - id: renamarr.phase_summary
+    visibility: internal
+    attributes:
+      - ref: renamarr.phase
+        requirement_level: required
+      - ref: renamarr.http.requests
+        requirement_level:
+          conditionally_required: When the phase recorded at least one HTTP request.
+      - ref: renamarr.http.failed
+        requirement_level:
+          conditionally_required: When the phase recorded at least one HTTP request.
+      - ref: renamarr.http.slow
+        requirement_level:
+          conditionally_required: When the phase recorded at least one HTTP request.
+      - ref: renamarr.http.total_ms
+        requirement_level:
+          conditionally_required: When the phase recorded at least one HTTP request.
+      - ref: renamarr.http.max_ms
+        requirement_level:
+          conditionally_required: When the phase recorded at least one HTTP request.
+  - id: renamarr.media
+    visibility: internal
+    attributes:
+      - ref: renamarr.media.id
+        requirement_level: opt_in
+      - ref: renamarr.media.title
+        requirement_level: opt_in
+      - ref: renamarr.media.path
+        requirement_level: opt_in
+  - id: renamarr.batch
+    visibility: internal
+    attributes:
+      - ref: renamarr.batch.item_count
+        requirement_level: opt_in
+      - ref: renamarr.batch.item_ids
+        requirement_level: opt_in
+      - ref: renamarr.batch.file_count
+        requirement_level: opt_in
+      - ref: renamarr.batch.file_ids
+        requirement_level: opt_in
+      - ref: renamarr.batch.description
+        requirement_level: opt_in
+      - ref: renamarr.batch.root
+        requirement_level: opt_in
+  - id: renamarr.command_context
+    visibility: internal
+    attributes:
+      - ref: renamarr.command
+        requirement_level: opt_in
+      - ref: renamarr.command.id
+        requirement_level: opt_in
+  - id: renamarr.file_renames_summary
+    visibility: internal
+    attributes:
+      - ref: renamarr.file_renames.success
+        requirement_level:
+          conditionally_required: When the scan or phase returns a summary.
+      - ref: renamarr.file_renames.failed
+        requirement_level:
+          conditionally_required: When the scan or phase returns a summary.
+      - ref: renamarr.file_renames.skipped
+        requirement_level:
+          conditionally_required: When the scan or phase returns a summary.
+      - ref: renamarr.file_renames.planned
+        requirement_level:
+          conditionally_required: When the scan or phase returns a summary.
+  - id: renamarr.folder_renames_summary
+    visibility: internal
+    attributes:
+      - ref: renamarr.folder_renames.success
+        requirement_level:
+          conditionally_required: When the scan or phase returns a summary.
+      - ref: renamarr.folder_renames.failed
+        requirement_level:
+          conditionally_required: When the scan or phase returns a summary.
+      - ref: renamarr.folder_renames.skipped
+        requirement_level:
+          conditionally_required: When the scan or phase returns a summary.
+      - ref: renamarr.folder_renames.planned
+        requirement_level:
+          conditionally_required: When the scan or phase returns a summary.
+
+spans:
+  - type: renamarr.scan
+    name:
+      templates:
+        - renamarr.scan
+    kind: internal
+    brief: One instance run including adapter setup and cleanup.
+    stability: development
+    attributes:
+      - ref: renamarr.service
+        requirement_level: required
+      - ref: renamarr.instance
+        requirement_level: opt_in
+      - ref: renamarr.dry_run
+        requirement_level: required
+      - ref_group: renamarr.result
+      - ref: renamarr.items_found
+        requirement_level:
+          conditionally_required: When the scan returns a result.
+      - ref: renamarr.failure_count
+        requirement_level:
+          conditionally_required: When the scan returns a result.
+      - ref: renamarr.analysis.success
+        requirement_level:
+          conditionally_required: When the scan returns a result.
+      - ref: renamarr.analysis.failed
+        requirement_level:
+          conditionally_required: When the scan returns a result.
+      - ref: renamarr.analysis.skipped
+        requirement_level:
+          conditionally_required: When the scan returns a result.
+      - ref: renamarr.analysis.planned
+        requirement_level:
+          conditionally_required: When the scan returns a result.
+      - ref_group: renamarr.file_renames_summary
+      - ref_group: renamarr.folder_renames_summary
+  - type: renamarr.analysis
+    name:
+      templates:
+        - renamarr.analysis
+    kind: internal
+    brief: Run or skip media analysis. The scan summary records per-item counts.
+    stability: development
+    attributes:
+      - ref_group: renamarr.result
+      - ref_group: renamarr.phase_summary
+  - type: renamarr.discovery
+    name:
+      templates:
+        - renamarr.discovery
+    kind: internal
+    brief: List movies or series in the library.
+    stability: development
+    attributes:
+      - ref_group: renamarr.result
+      - ref_group: renamarr.phase_summary
+      - ref: renamarr.items_found
+        requirement_level:
+          conditionally_required: When the library listing succeeds, even if empty.
+  - type: renamarr.file_renames
+    name:
+      templates:
+        - renamarr.file_renames
+    kind: internal
+    brief: Preview, submit and verify file renames.
+    stability: development
+    attributes:
+      - ref_group: renamarr.result
+      - ref_group: renamarr.phase_summary
+      - ref_group: renamarr.file_renames_summary
+  - type: renamarr.folder_renames
+    name:
+      templates:
+        - renamarr.folder_renames
+    kind: internal
+    brief: Preview folder changes and track moves and rescans.
+    stability: development
+    attributes:
+      - ref_group: renamarr.result
+      - ref_group: renamarr.phase_summary
+      - ref_group: renamarr.folder_renames_summary
+  - type: renamarr.item
+    name:
+      templates:
+        - renamarr.item
+    kind: internal
+    brief: Preview or verify a single media item in full trace mode.
+    stability: development
+    attributes:
+      - ref_group: renamarr.result
+      - ref: renamarr.operation
+        requirement_level: required
+      - ref_group: renamarr.media
+      - ref: server.address
+        requirement_level: opt_in
+  - type: renamarr.command.wait
+    name:
+      templates:
+        - renamarr.command.wait
+    kind: internal
+    brief: Wait for an Arr command, including status requests and sleep intervals.
+    stability: development
+    attributes:
+      - ref_group: renamarr.result
+      - ref_group: renamarr.command_context
+      - ref_group: renamarr.batch
+      - ref: renamarr.poll_attempts
+        requirement_level: opt_in
+      - ref: renamarr.failure_reason
+        requirement_level: opt_in
+  - type: renamarr.http.client
+    name:
+      templates:
+        - '{http.request.method} {url.template}'
+        - '{http.method} {url.template}'
+    kind: client
+    brief: One retained Arr request named by method and route template.
+    stability: development
+    attributes:
+      - ref: renamarr.service
+        requirement_level: required
+      - ref: renamarr.instance
+        requirement_level: opt_in
+      - ref: renamarr.operation
+        requirement_level: required
+      - ref_group: renamarr.media
+      - ref_group: renamarr.batch
+      - ref_group: renamarr.command_context
+      - ref: url.template
+        requirement_level: required
+      - ref: http.request.method
+        requirement_level: opt_in
+      - ref: http.response.status_code
+        requirement_level: opt_in
+      - ref: http.method
+        requirement_level: opt_in
+      - ref: http.status_code
+        requirement_level: opt_in
+      - ref: server.address
+        requirement_level: opt_in
+      - ref: server.port
+        requirement_level: opt_in
+      - ref: url.scheme
+        requirement_level: opt_in
+      - ref: url.path
+        requirement_level: opt_in
+      - ref: url.query
+        requirement_level: opt_in
+      - ref: network.protocol.version
+        requirement_level: opt_in
+      - ref: http.request.body.size
+        requirement_level: opt_in
+      - ref: http.response.body.size
+        requirement_level: opt_in
+      - ref: http.request.header.content_type
+        requirement_level: opt_in
+      - ref: http.response.header.content_type
+        requirement_level: opt_in
+      - ref: user_agent.original
+        requirement_level: opt_in
+      - ref: error.type
+        requirement_level: opt_in
+      - ref: exception.message
+        requirement_level: opt_in
