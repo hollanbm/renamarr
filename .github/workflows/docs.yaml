@@ -8,7 +8,18 @@ on:
   release:
     types:
       - published
+  schedule:
+    - cron: 17 6 * * 0
   workflow_dispatch:
+    inputs:
+      validate_only:
+        description: Run all checks without publishing
+        type: boolean
+        default: false
+      video:
+        description: Keep videos of failing browser tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +27,7 @@ permissions:
 # Queue deployments from main together so two runs cannot publish at once.
 # Each validation run gets its own group and can run independently.
 concurrency:
-  group: docs-${{ github.ref == 'refs/heads/main' && 'pages' || github.run_id }}
+  group: docs-${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !inputs.validate_only && 'pages' || github.run_id }}
   queue: max
 
 jobs:
@@ -37,6 +48,12 @@ jobs:
   build:
     if: github.event_name != 'release' || github.event.release.prerelease
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: docs-check-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
       publish: ${{ steps.sources.outputs.publish }}
     steps:
@@ -47,28 +64,60 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Discover published documentation releases
+      # Keep the build check green for unrelated changes, even on protected branches.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d  # v4.0.3
+        id: changes
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        with:
+          filters: |
+            docs:
+              - 'docs/**'
+              - 'example/**'
+              - 'tests/test_build_docs.py'
+              - 'tests/test_docs_releases.py'
+              - 'tests/test_docs_site_assembly.py'
+              - 'mise.toml'
+              - 'mise.lock'
+            shared:
+              - 'overrides/**'
+              - 'scripts/build_docs.py'
+              - 'scripts/docs_releases.py'
+              - 'scripts/docs_site.py'
+              - 'tests/docs/**'
+              - 'zensical.toml'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.github/actions/docs-test/**'
+              - '.github/workflows/docs.yaml'
+
+      - name: Select validation scope and published releases
         id: sources
+        if: steps.changes.outcome == 'skipped' || steps.changes.outputs.docs == 'true' || steps.changes.outputs.shared == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.changes.outputs.shared == 'true' }}
+          PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.validate_only)) }}
         run: |
-          if [[ $GITHUB_REF == refs/heads/main ]]; then
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "full=$FULL" >> "$GITHUB_OUTPUT"
+          if [[ $PUBLISH == true || $FULL == true ]]; then
             endpoint="repos/$GITHUB_REPOSITORY/releases"
             mkdir -p site
             gh api "$endpoint/latest" --jq .tag_name > site/releases.txt
             gh api --paginate "$endpoint?per_page=100" \
               --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' >> site/releases.txt
             echo "releases=site/releases.txt" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: ./.github/actions/docs-test
+        if: steps.sources.outcome == 'success'
         with:
           releases: ${{ steps.sources.outputs.releases }}
-          full-archive: 'true'
+          full-archive: ${{ steps.sources.outputs.full }}
+          video: ${{ inputs.video || false }}
 
       - name: Save documentation test reports and failure artifacts
-        if: always()
+        if: always() && steps.sources.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: docs-tests-${{ github.run_id }}-${{ github.run_attempt }}
