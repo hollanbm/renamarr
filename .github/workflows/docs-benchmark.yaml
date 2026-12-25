@@ -13,13 +13,16 @@ permissions:
 
 jobs:
   benchmark:
+    # The summary groups samples by the text before " / " in each job name.
     name: ${{ matrix.config.id }} / ${{ matrix.sample }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       max-parallel: 4
       matrix:
+        # Each sample runs every configuration once.
         sample: ${{ fromJSON(inputs.repeat && '[1,2,3,4,5]' || '[1]') }}
+        # An empty image runs directly on the Ubuntu runner.
         config:
           - id: cli-load-3
             image: ''
@@ -33,6 +36,7 @@ jobs:
             image: ''
             workers: 4
             distribution: worksteal
+          # Match the image to the Playwright version in uv.lock.
           - id: container-load-3
             image: mcr.microsoft.com/playwright/python:v1.66.1-noble@sha256:1d5f6a9023d01cfbde83df74ac04bd7993bdde2ca3533ae78d1d06db8a2bc9f2
             workers: 3
@@ -58,6 +62,7 @@ jobs:
           path: output/playwright/
           retention-days: 7
 
+  # Report partial results, but exclude failed jobs from the median.
   summary:
     needs: benchmark
     if: ${{ !cancelled() }}

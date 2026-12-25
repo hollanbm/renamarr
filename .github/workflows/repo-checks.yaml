@@ -11,6 +11,7 @@ on:
   pull_request:
 
 jobs:
+  # Run only the validators affected by a change. Manual runs check everything.
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -22,6 +23,7 @@ jobs:
       codecov: ${{ steps.filter.outputs.codecov }}
       renovate: ${{ steps.filter.outputs.renovate }}
     steps:
+      # PRs get their changed files from GitHub. Pushes need a local Git diff.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         if: github.event_name == 'push'
         with:
@@ -48,6 +50,7 @@ jobs:
               - 'renovate.json'
               - '.github/workflows/repo-checks.yaml'
 
+  # Formatting covers the whole repository regardless of the path filters.
   formatting:
     runs-on: ubuntu-latest
     steps:

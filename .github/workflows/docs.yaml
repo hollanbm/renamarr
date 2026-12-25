@@ -9,6 +9,7 @@ on:
     types:
       - published
   schedule:
+    # Check every archived page on Sundays without deploying.
     - cron: 17 6 * * 0
   workflow_dispatch:
     inputs:
@@ -24,8 +25,7 @@ on:
 permissions:
   contents: read
 
-# Queue deployments from main together so two runs cannot publish at once.
-# Each validation run gets its own group and can run independently.
+# Publish one site at a time. Validation runs can proceed independently.
 concurrency:
   group: docs-${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !inputs.validate_only && 'pages' || github.run_id }}
   queue: max
@@ -51,6 +51,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # A new commit cancels the previous check on the same PR.
     concurrency:
       group: docs-check-${{ github.event.pull_request.number || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -64,7 +65,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Keep the build check green for unrelated changes, even on protected branches.
+      # Filter inside the job so unrelated PRs still get a completed check.
+      # Shared files can affect every version, so they trigger full archive tests.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d  # v4.0.3
         id: changes
         if: github.event_name == 'push' || github.event_name == 'pull_request'
@@ -90,6 +92,7 @@ jobs:
               - '.github/actions/docs-test/**'
               - '.github/workflows/docs.yaml'
 
+      # Publishing always builds the archive. Full checks also need the tags on validation runs.
       - name: Select validation scope and published releases
         id: sources
         if: steps.changes.outcome == 'skipped' || steps.changes.outputs.docs == 'true' || steps.changes.outputs.shared == 'true'
@@ -134,6 +137,7 @@ jobs:
           files: ./output/playwright/junit.xml
           fail_ci_if_error: true
 
+      # Deploy the exact files that passed the browser tests.
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         if: steps.sources.outputs.publish == 'true'
         with:

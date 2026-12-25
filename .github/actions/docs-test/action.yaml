@@ -31,11 +31,13 @@ runs:
         cache-dependency-glob: uv.lock
         cache-suffix: docs
 
+    # Without a release list, both channels use the current checkout.
     - name: Build and assemble documentation
       id: build
       shell: bash
       env:
         RELEASES: ${{ inputs.releases }}
+      # EXIT traps preserve build, setup and test timings even on failure.
       run: |
         trap 'echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
         args=()
@@ -62,6 +64,7 @@ runs:
           "${playwright[@]}" install --list
         } | tee output/playwright/run.log
 
+    # Every archive gets a smoke test. Full mode adds layout and accessibility checks.
     - name: Test the Pages artifact in Chromium, Firefox and WebKit
       id: tests
       shell: bash
@@ -85,6 +88,7 @@ runs:
             --browser chromium --browser firefox --browser webkit
         } 2>&1 | tee -a output/playwright/run.log
 
+    # Counting sitemaps leaves out the latest tag's redirect-only archive directory.
     - name: Summarize documentation checks
       if: ${{ !cancelled() }}
       shell: bash
