@@ -54,14 +54,6 @@ If a build or test fails, the current deployment stays online. The Documentation
 
 Find the report at `output/playwright/junit.xml` or download the artifact named `docs-tests-<run_id>-<run_attempt>` from the workflow run within seven days. Failed browser tests retain traces and screenshots. For video, enable **Keep videos of failing browser tests** on a manual run or add `--video=retain-on-failure` to the pytest command. To inspect a trace, run `uv run --locked --isolated --only-group docs-test playwright show-trace` and open the corresponding `trace.zip`.
 
-## Compare browser setups
-
-The Documentation job summary shows build, browser setup and test times, page and archive counts, and the 20 slowest pytest phases. Check those times first to identify which step needs attention.
-
-Use the manual **Documentation benchmark** workflow to compare the Playwright CLI with Microsoft's Playwright image on the same commit. Check that the image version in `.github/workflows/docs-benchmark.yaml` matches Playwright in `uv.lock`. Each configuration builds both channels from the checkout. The benchmark also compares the default three workers with work stealing on three and four workers. It never publishes or sends results to Codecov.
-
-Start with one sample per configuration. For a decision, enable **Run five samples per configuration instead of one**. This starts 20 benchmark jobs. Compare the median times for complete jobs, including image pulls, after all five samples pass for each configuration. Keep the CLI and default scheduler unless an alternative saves at least 10% with the same coverage and reliability.
-
 ## Reviewing visual changes
 
 Keep `tests/docs/snapshots/` in Git. Its four PNGs define the expected Chromium layouts for the desktop home page and mobile Instances page in light and dark modes. Local tests and CI compare against the same files. Generated reports, screenshots and traces belong in `output/playwright/`, which Git ignores.

@@ -11,15 +11,6 @@ inputs:
   video:
     description: Retain browser videos on failure
     default: 'false'
-  workers:
-    description: Number of pytest workers
-    default: '3'
-  distribution:
-    description: pytest-xdist scheduling algorithm
-    default: load
-  preinstalled:
-    description: Use browsers from the Playwright image
-    default: 'false'
 
 runs:
   using: composite
@@ -37,9 +28,8 @@ runs:
       shell: bash
       env:
         RELEASES: ${{ inputs.releases }}
-      # EXIT traps preserve build, setup and test timings even on failure.
+        FULL_ARCHIVE: ${{ inputs.full-archive }}
       run: |
-        trap 'echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
         args=()
         if [[ -n $RELEASES ]]; then
           args=(--releases "$RELEASES")
@@ -47,17 +37,16 @@ runs:
         fi
         uv run --locked --isolated --only-group docs python -m scripts.build_docs pages "${args[@]}"
 
+        # The latest tag only redirects, so it has no archive sitemap.
+        pages=$(find site/pages/docs -name sitemap.xml -exec grep -h '<loc>' {} + | awk 'END {print NR}')
+        archives=$(find site/pages/docs -path '*/archive/*/sitemap.xml' | awk 'END {print NR}')
+        echo "Pages: $pages · Archived versions: $archives · Full archive checks: $FULL_ARCHIVE" >> "$GITHUB_STEP_SUMMARY"
+
     - name: Prepare browsers and dependencies
-      id: install
       shell: bash
-      env:
-        PREINSTALLED: ${{ inputs.preinstalled }}
       run: |
-        trap 'echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
         playwright=(uv run --locked --isolated --only-group docs-test playwright)
-        if [[ $PREINSTALLED != true ]]; then
-          "${playwright[@]}" install --with-deps --only-shell chromium firefox webkit
-        fi
+        "${playwright[@]}" install --with-deps --only-shell chromium firefox webkit
         mkdir -p output/playwright
         {
           "${playwright[@]}" --version
@@ -66,54 +55,19 @@ runs:
 
     # Every archive gets a smoke test. Full mode adds layout and accessibility checks.
     - name: Test the Pages artifact in Chromium, Firefox and WebKit
-      id: tests
       shell: bash
       env:
         DOCS_SITE: site/pages
         RELEASE_VERSION: ${{ steps.build.outputs.version }}
         FULL_ARCHIVE: ${{ inputs.full-archive }}
         VIDEO: ${{ inputs.video }}
-        WORKERS: ${{ inputs.workers }}
-        DISTRIBUTION: ${{ inputs.distribution }}
-      run: |
-        trap 'echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
+      run: |-
         args=()
         if [[ $FULL_ARCHIVE == true ]]; then args+=(--full-archive); fi
         if [[ $VIDEO == true ]]; then args+=(--video=retain-on-failure); fi
         {
           echo "preview $(git rev-parse HEAD)"
           echo "release ${RELEASE_VERSION:-working tree}"
-          uv run --locked --isolated --only-group docs-test pytest tests/docs -v \
-            -n "$WORKERS" --dist "$DISTRIBUTION" "${args[@]}" \
+          uv run --locked --isolated --only-group docs-test pytest tests/docs -v -n 3 "${args[@]}" \
             --browser chromium --browser firefox --browser webkit
         } 2>&1 | tee -a output/playwright/run.log
-
-    # Counting sitemaps leaves out the latest tag's redirect-only archive directory.
-    - name: Summarize documentation checks
-      if: ${{ !cancelled() }}
-      shell: bash
-      env:
-        BUILD: ${{ steps.build.outputs.seconds }}
-        INSTALL: ${{ steps.install.outputs.seconds }}
-        TESTS: ${{ steps.tests.outputs.seconds }}
-        FULL_ARCHIVE: ${{ inputs.full-archive }}
-      run: |-
-        {
-          echo '### Documentation'
-          echo '| Build (s) | Browser setup (s) | Tests (s) |'
-          echo '| ---: | ---: | ---: |'
-          echo "| ${BUILD:--} | ${INSTALL:--} | ${TESTS:--} |"
-          if [[ -f site/pages/docs/sitemap.xml ]]; then
-            pages=$(find site/pages/docs -name sitemap.xml -exec grep -h '<loc>' {} + | awk 'END {print NR}')
-            archives=$(find site/pages/docs/archive -name sitemap.xml | awk 'END {print NR}')
-            echo
-            echo "Pages: $pages · Archived versions: $archives · Full archive checks: $FULL_ARCHIVE"
-          fi
-          if [[ -f output/playwright/run.log ]]; then
-            echo
-            echo '#### Slowest pytest phases'
-            echo '```text'
-            awk '/^[0-9.]+s (call|setup|teardown) /' output/playwright/run.log
-            echo '```'
-          fi
-        } >> "$GITHUB_STEP_SUMMARY"
