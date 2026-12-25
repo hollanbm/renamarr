@@ -73,7 +73,11 @@ def test_mobile_menu_opens_an_installation_guide(page: Page, channel: str) -> No
     page.goto(channel)
     page.locator("header button, header label", has_text="Navigation").click()
     page.get_by_text("Getting started", exact=True).first.click()
-    page.get_by_role("link", name="Install with Docker Compose", exact=True).click()
+    guide_link = page.get_by_role(
+        "link", name="Install with Docker Compose", exact=True
+    )
+    expect(guide_link).to_be_in_viewport(ratio=1)
+    guide_link.click()
     expect(page).to_have_url(f"{channel}getting-started/installation/")
     expect(
         page.get_by_role("heading", level=1, name="Install with Docker Compose")
