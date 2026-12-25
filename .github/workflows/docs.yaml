@@ -43,72 +43,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           ref: ${{ github.ref == 'refs/heads/main' && github.ref || github.sha }}
-          path: preview
           # Fetch all releases for detached documentation worktrees.
           fetch-depth: 0
           persist-credentials: false
 
       - name: Discover published documentation releases
         id: sources
-        working-directory: preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ $GITHUB_REF == refs/heads/main ]]; then
             endpoint="repos/$GITHUB_REPOSITORY/releases"
-            gh api "$endpoint/latest" --jq .tag_name > ../releases.txt
+            mkdir -p site
+            gh api "$endpoint/latest" --jq .tag_name > site/releases.txt
             gh api --paginate "$endpoint?per_page=100" \
-              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' >> ../releases.txt
-            echo "version=$(head -n 1 ../releases.txt)" >> "$GITHUB_OUTPUT"
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' >> site/releases.txt
+            echo "releases=site/releases.txt" >> "$GITHUB_OUTPUT"
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - uses: ./.github/actions/docs-test
         with:
-          working-directory: preview
-          enable-cache: false
-
-      # PRs and prereleases validate both channels from the current checkout.
-      - name: Build and assemble documentation
-        working-directory: preview
-        run: |
-          args=()
-          if [[ $GITHUB_REF == refs/heads/main ]]; then
-            args=(--releases ../releases.txt)
-          fi
-          uv run --locked --isolated --only-group docs python -m scripts.build_docs pages "${args[@]}"
-
-      - name: Test the Pages artifact in Chromium, Firefox and WebKit
-        working-directory: preview
-        shell: bash
-        env:
-          DOCS_SITE: site/pages
-          RELEASE_VERSION: ${{ steps.sources.outputs.version }}
-        run: |
-          uv run --locked --isolated --only-group docs-test playwright install --with-deps --only-shell chromium firefox webkit
-          mkdir -p output/playwright
-          {
-            echo "preview $(git rev-parse HEAD)"
-            echo "release ${RELEASE_VERSION:-working tree}"
-            uv run --locked --isolated --only-group docs-test playwright --version
-            uv run --locked --isolated --only-group docs-test playwright install --list
-            uv run --locked --isolated --only-group docs-test pytest tests/docs -v -n 3 \
-              --browser chromium --browser firefox --browser webkit
-          } 2>&1 | tee output/playwright/run.log
+          releases: ${{ steps.sources.outputs.releases }}
+          full-archive: 'true'
 
       - name: Save documentation test reports and failure artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: docs-tests-${{ github.run_id }}-${{ github.run_attempt }}
-          path: preview/output/playwright/
+          path: output/playwright/
           retention-days: 7
 
       - name: Upload Playwright test results to Codecov
-        if: ${{ !cancelled() && hashFiles('preview/output/playwright/junit.xml') != '' }}
+        if: ${{ !cancelled() && hashFiles('output/playwright/junit.xml') != '' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7
         with:
-          working-directory: preview
           token: ${{ secrets.CODECOV_TOKEN }}
           report_type: test_results
           disable_search: true
@@ -118,7 +88,7 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         if: steps.sources.outputs.publish == 'true'
         with:
-          path: preview/site/pages
+          path: site/pages
 
   # Only this job needs permission to publish the tested Pages artifact.
   deploy:
