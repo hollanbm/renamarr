@@ -12,7 +12,9 @@ Tags ending in `-dev` are for troubleshooting. Publishing a prerelease leaves `l
 
 The release guides pin the matching release image. The repository and preview examples use `main`.
 
-Use the version picker at the top of a guide to match your image tag. Choose **Browse all releases** to find older, unsupported versions. If the guide is missing in the selected version, the picker opens that version's homepage.
+Use the version picker at the top of a guide to select a stable release tag. For prerelease images, choose **main · Preview**. Prerelease tags have no separate entry.
+
+Choose **Browse all releases** to find older, unsupported versions. If the guide is missing in the selected version, the picker opens that version's homepage.
 
 ## Read-only root filesystem
 
