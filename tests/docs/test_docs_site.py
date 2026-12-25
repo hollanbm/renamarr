@@ -98,17 +98,28 @@ def test_mobile_table_can_scroll_to_the_last_column(page: Page, channel: str) ->
 )
 @pytest.mark.only_browser("chromium")
 def test_guide_copies_exact_configuration_and_compose_examples(
-    page: Page, channel: str, folder: str
+    page: Page, channel: str, folder: str, routes: list[str]
 ) -> None:
-    guide = f"examples/{folder}" if folder else "getting-started/installation"
+    guide = (
+        f"{channel}examples/{folder}/"
+        if folder
+        else f"{channel}getting-started/installation/"
+    )
     tag = "main" if channel.endswith("/main/") else os.getenv("RELEASE_VERSION", "")
+    ref = f"refs/tags/{tag}" if tag and tag != "main" else ""
+    examples = Path("example") / folder
+    if ref and folder and guide not in routes:
+        if not subprocess.check_output(["git", "ls-tree", ref, "--", examples]):
+            pytest.skip("This release predates the example")
+        guide = f"{channel}getting-started/{folder}/"
+    assert guide in routes
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-    page.goto(f"{channel}{guide}/")
+    page.goto(guide)
     for index, name in enumerate(("config.yml.example", "docker-compose.yml")):
-        source = Path("example") / folder / name
-        if tag and tag != "main":
+        source = examples / name
+        if ref:
             expected = subprocess.check_output(
-                ["git", "show", f"refs/tags/{tag}:{source}"], text=True
+                ["git", "show", f"{ref}:{source}"], text=True
             ).strip()
         else:
             expected = source.read_text().strip()
@@ -273,16 +284,20 @@ def test_archived_homepage_search_uses_its_own_index(
     _search_for_command_polling(page, archive_channel)
 
 
+def _select_archive(page: Page, tag: str) -> None:
+    page.locator(".versions summary").click()
+    page.locator(".versions").get_by_role(
+        "link", name=f"{tag} · Unsupported", exact=True
+    ).click()
+
+
 def test_archived_guide_pins_its_image_and_links_back_to_latest(
     page: Page, archive_channel: str
 ) -> None:
     tag = Path(archive_channel).name
     path = "getting-started/installation/"
     page.goto(f"/renamarr/docs/{path}")
-    page.locator(".versions summary").click()
-    page.locator(".versions").get_by_role(
-        "link", name=f"{tag} · Unsupported", exact=True
-    ).click()
+    _select_archive(page, tag)
     expect(page).to_have_url(f"{archive_channel}{path}")
     expect(page.locator("article")).to_contain_text(
         re.compile(rf"ghcr\.io/hollanbm/renamarr:{re.escape(tag)}(?:\s|$)")
@@ -292,10 +307,10 @@ def test_archived_guide_pins_its_image_and_links_back_to_latest(
     expect(page).to_have_url(f"/renamarr/docs/{path}")
 
 
-@pytest.mark.skipif(not os.getenv("RELEASE_VERSION"), reason="Requires published tags")
-def test_examples_missing_from_5_1_0_fall_back_to_its_homepage(page: Page) -> None:
-    page.goto("/renamarr/docs/examples/")
-    page.locator(".versions summary").click()
-    page.locator(".versions").get_by_role("link", name="5.1.0 · Unsupported").click()
-    expect(page).to_have_url("/renamarr/docs/archive/5.1.0/")
+def test_switching_from_archive_listing_falls_back_to_archived_homepage(
+    page: Page, archive_channel: str
+) -> None:
+    page.goto("/renamarr/docs/archive/")
+    _select_archive(page, Path(archive_channel).name)
+    expect(page).to_have_url(archive_channel)
     expect(page.get_by_role("heading", level=1, name="Renamarr")).to_be_visible()
