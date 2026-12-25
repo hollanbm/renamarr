@@ -48,6 +48,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # Checkout's temporary Git config expires before the container builds the docs.
+      - name: Trust the mounted checkout
+        if: matrix.config.image != ''
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       # Use the same working-tree builds on every runner, independent of new releases.
       - uses: ./.github/actions/docs-test
         with:
