@@ -1,0 +1,246 @@
+file_format: definition/2
+
+# Existing exports are beta. Start new attributes and enum members at development.
+attributes:
+  - key: renamarr.service
+    type:
+      members:
+        - id: sonarr
+          stability: beta
+        - id: radarr
+          stability: beta
+    brief: Arr service handling the scan.
+    stability: beta
+  - key: renamarr.instance
+    type: string
+    brief: Configured name of the Arr instance.
+    stability: beta
+    examples:
+      - example
+  - key: renamarr.dry_run
+    type: boolean
+    brief: Whether the scan previews changes without writing them.
+    stability: beta
+  - key: renamarr.phase
+    type:
+      members:
+        - id: analysis
+          stability: beta
+        - id: discovery
+          stability: beta
+        - id: file_renames
+          stability: beta
+        - id: folder_renames
+          stability: beta
+    brief: Stage of the scan.
+    stability: beta
+  - key: renamarr.outcome
+    type:
+      members:
+        - id: success
+          stability: beta
+        - id: failed
+          stability: beta
+        - id: skipped
+          stability: beta
+        - id: planned
+          stability: beta
+    brief: Result of the operation. A successful preview found work to do.
+    stability: beta
+  - key: renamarr.items_found
+    type: int
+    brief: Movies or series discovered in the library.
+    stability: beta
+  - key: renamarr.failure_count
+    type: int
+    brief: Failures recorded during the scan. A batch failure can affect several items.
+    stability: beta
+  - key: renamarr.file_count
+    type: int
+    brief: Files in the submitted batch or verified item.
+    stability: beta
+  - key: renamarr.analysis.success
+    type: int
+    brief: Media items covered by successful analysis.
+    stability: beta
+  - key: renamarr.analysis.failed
+    type: int
+    brief: Media items affected by failed analysis.
+    stability: beta
+  - key: renamarr.analysis.skipped
+    type: int
+    brief: Media items for which analysis was skipped.
+    stability: beta
+  - key: renamarr.analysis.planned
+    type: int
+    brief: Planned analysis count. Always zero because dry runs skip analysis.
+    stability: beta
+  - key: renamarr.file_renames.success
+    type: int
+    brief: Movies or series whose file renames passed verification.
+    stability: beta
+  - key: renamarr.file_renames.failed
+    type: int
+    brief: Movies or series with failed file rename work.
+    stability: beta
+  - key: renamarr.file_renames.skipped
+    type: int
+    brief: Movies or series with no files to rename.
+    stability: beta
+  - key: renamarr.file_renames.planned
+    type: int
+    brief: Individual files that a dry run would rename.
+    stability: beta
+  - key: renamarr.folder_renames.success
+    type: int
+    brief: Movies or series whose folder workflow completed.
+    stability: beta
+  - key: renamarr.folder_renames.failed
+    type: int
+    brief: Movies or series with failed folder rename work.
+    stability: beta
+  - key: renamarr.folder_renames.skipped
+    type: int
+    brief: Movies or series skipped because no folder change was needed or the phase was skipped.
+    stability: beta
+  - key: renamarr.folder_renames.planned
+    type: int
+    brief: Individual folders that a dry run would rename.
+    stability: beta
+  - key: renamarr.operation
+    type:
+      members:
+        - id: list_movies
+          stability: beta
+        - id: list_series
+          stability: beta
+        - id: media_settings
+          stability: beta
+        - id: start_analysis
+          stability: beta
+        - id: command_status
+          stability: beta
+        - id: file_preview
+          stability: beta
+        - id: start_file_rename
+          stability: beta
+        - id: root_folders
+          stability: beta
+        - id: movie_folder
+          stability: beta
+        - id: series_folder
+          stability: beta
+        - id: list_commands
+          stability: beta
+        - id: move_movies
+          stability: beta
+        - id: move_series
+          stability: beta
+        - id: start_folder_rescan
+          stability: beta
+        - id: file_verification
+          stability: beta
+        - id: folder_preview
+          stability: beta
+    brief: Item operation or Arr API call.
+    stability: beta
+  - key: renamarr.media.id
+    type: int
+    brief: Movie or series identifier in the Arr instance.
+    stability: beta
+  - key: renamarr.media.title
+    type: string
+    brief: Title of the movie or series.
+    stability: beta
+    examples:
+      - Sample Title
+  - key: renamarr.media.path
+    type: string
+    brief: Directory of the movie or series.
+    stability: beta
+    examples:
+      - /media/sample
+  - key: renamarr.batch.item_count
+    type: int
+    brief: Movies or series in the batch.
+    stability: beta
+  - key: renamarr.batch.item_ids
+    type: int[]
+    brief: Movie or series identifiers in the batch.
+    stability: beta
+    examples:
+      - [1, 2]
+  - key: renamarr.batch.file_count
+    type: int
+    brief: Files in a file rename batch.
+    stability: beta
+  - key: renamarr.batch.file_ids
+    type: int[]
+    brief: File identifiers in a file rename batch.
+    stability: beta
+    examples:
+      - [3, 4]
+  - key: renamarr.batch.description
+    type: string
+    brief: Description of the file batch or titles in the folder batch.
+    stability: beta
+    examples:
+      - Sample Title
+  - key: renamarr.batch.root
+    type: string
+    brief: Root directory of a folder batch.
+    stability: beta
+    examples:
+      - /media
+  - key: renamarr.command
+    type:
+      members:
+        - id: analysis
+          stability: beta
+        - id: file_rename
+          stability: beta
+        - id: folder_move
+          stability: beta
+        - id: folder_rescan
+          stability: beta
+    brief: Kind of Arr command being polled.
+    stability: beta
+  - key: renamarr.command.id
+    type: int
+    brief: Identifier assigned by the Arr instance.
+    stability: beta
+  - key: renamarr.poll_attempts
+    type: int
+    brief: Status lookups attempted, including the first lookup and failed requests.
+    stability: beta
+  - key: renamarr.failure_reason
+    type:
+      members:
+        - id: timeout
+          stability: beta
+        - id: unsuccessful
+          stability: beta
+        - id: lookup_failed
+          stability: beta
+    brief: Reason the command wait failed.
+    stability: beta
+  - key: renamarr.http.requests
+    type: int
+    brief: Instrumented HTTP requests in the phase, including omitted spans.
+    stability: beta
+  - key: renamarr.http.failed
+    type: int
+    brief: Requests that ended in error, including body download failures.
+    stability: beta
+  - key: renamarr.http.slow
+    type: int
+    brief: Requests lasting at least 500 milliseconds.
+    stability: beta
+  - key: renamarr.http.total_ms
+    type: double
+    brief: Sum of HTTP request durations in milliseconds.
+    stability: beta
+  - key: renamarr.http.max_ms
+    type: double
+    brief: Longest HTTP request duration in milliseconds.
+    stability: beta

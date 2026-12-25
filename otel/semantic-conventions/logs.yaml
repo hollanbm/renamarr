@@ -1,0 +1,66 @@
+file_format: definition/2
+
+attribute_groups:
+  - id: renamarr.log
+    visibility: public
+    brief: Operational attributes allowed on OTLP logs.
+    note: Each record carries a message body without an event name. Fields depend on the active scan context and message.
+    stability: development
+    attributes:
+      - ref: renamarr.service
+        requirement_level:
+          conditionally_required: When the record concerns a specific Arr service.
+      - ref: renamarr.instance
+        requirement_level:
+          conditionally_required: When the record is emitted in the context of a configured Arr instance.
+      - ref: renamarr.phase
+        requirement_level:
+          conditionally_required: When the record reports an Arr operation failure.
+      - ref: renamarr.dry_run
+        requirement_level:
+          conditionally_required: When the record is emitted during a scan.
+      - ref: renamarr.items_found
+        requirement_level:
+          conditionally_required: When the record reports media analysis results or summarizes a completed scan, including a dry run.
+      - ref: renamarr.failure_count
+        requirement_level:
+          conditionally_required: When the record summarizes a completed scan, including a dry run.
+      - ref: renamarr.file_count
+        requirement_level:
+          conditionally_required: When the record announces a file rename batch or reports successful verification of an item.
+      - ref: renamarr.analysis.success
+        requirement_level:
+          conditionally_required: When the record reports media analysis results or summarizes a completed scan, including a dry run.
+      - ref: renamarr.analysis.failed
+        requirement_level:
+          conditionally_required: When the record reports media analysis results or summarizes a completed scan, including a dry run.
+      - ref: renamarr.analysis.skipped
+        requirement_level:
+          conditionally_required: When the record reports media analysis results or summarizes a completed scan, including a dry run.
+      - ref: renamarr.analysis.planned
+        requirement_level:
+          conditionally_required: When the record reports media analysis results or summarizes a completed scan, including a dry run.
+      - ref: renamarr.file_renames.success
+        requirement_level:
+          conditionally_required: When the record summarizes a completed scan, including a dry run.
+      - ref: renamarr.file_renames.failed
+        requirement_level:
+          conditionally_required: When the record summarizes a completed scan, including a dry run.
+      - ref: renamarr.file_renames.skipped
+        requirement_level:
+          conditionally_required: When the record summarizes a completed scan, including a dry run.
+      - ref: renamarr.file_renames.planned
+        requirement_level:
+          conditionally_required: When the record summarizes a completed scan, including a dry run.
+      - ref: renamarr.folder_renames.success
+        requirement_level:
+          conditionally_required: When the record summarizes a completed scan, including a dry run.
+      - ref: renamarr.folder_renames.failed
+        requirement_level:
+          conditionally_required: When the record summarizes a completed scan, including a dry run.
+      - ref: renamarr.folder_renames.skipped
+        requirement_level:
+          conditionally_required: When the record summarizes a completed scan, including a dry run.
+      - ref: renamarr.folder_renames.planned
+        requirement_level:
+          conditionally_required: When the record summarizes a completed scan, including a dry run.
