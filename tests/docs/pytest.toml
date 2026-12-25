@@ -6,6 +6,7 @@ addopts = [
   "--junitxml=output/playwright/junit.xml",
   "--tracing=retain-on-failure",
   "--screenshot=only-on-failure",
-  "--video=retain-on-failure",
+  "--video=off",
+  "--durations=20",
 ]
 filterwarnings = ["error"]

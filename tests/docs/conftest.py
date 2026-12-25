@@ -1,15 +1,16 @@
 import os
 import re
 from collections.abc import Iterator
-from functools import partial
+from functools import cache, partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from itertools import batched
 from pathlib import Path
 from threading import Thread
 
 import pytest
 from playwright.sync_api import Page
 
-from scripts.docs_site import assemble
+from scripts.docs_site import ROOT, assemble
 
 
 @pytest.fixture(scope="session")
@@ -57,10 +58,50 @@ def channel(request: pytest.FixtureRequest) -> str:
     return request.param
 
 
-@pytest.fixture(scope="session")
-def routes(project: Path) -> list[str]:
+@cache
+def _routes() -> list[str]:
+    if artifact := os.getenv("DOCS_SITE"):
+        sites = {Path(artifact) / "docs": ROOT}
+    else:
+        sites = {Path("site/release"): ROOT, Path("site/preview"): ROOT + "main/"}
     return sorted(
-        f"/{file.relative_to(project.parent).as_posix().removesuffix('index.html')}"
-        for file in (project / "docs").rglob("index.html")
+        prefix + file.relative_to(site).as_posix().removesuffix("index.html")
+        for site, prefix in sites.items()
+        for file in site.rglob("index.html")
         if 'http-equiv="refresh"' not in file.read_text()
     )
+
+
+@pytest.fixture(scope="session")
+def routes() -> list[str]:
+    return _routes()
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--full-archive",
+        action="store_true",
+        help="Include historical pages in exhaustive layout and accessibility checks.",
+    )
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    if "route_batch" in metafunc.fixturenames:
+        full = metafunc.config.getoption("--full-archive")
+        routes = [
+            path
+            for path in _routes()
+            if full or not re.match(rf"{ROOT}archive/[^/]+/", path)
+        ]
+        metafunc.parametrize(
+            "route_batch",
+            [
+                pytest.param(batch, id=f"pages-{n}")
+                for n, batch in enumerate(batched(routes, 10), 1)
+            ],
+        )
+    if "archive_channel" in metafunc.fixturenames:
+        archives = [
+            path for path in _routes() if re.fullmatch(rf"{ROOT}archive/[^/]+/", path)
+        ]
+        metafunc.parametrize("archive_channel", archives)

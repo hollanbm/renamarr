@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
@@ -48,6 +49,26 @@ def test_all_internal_targets_and_anchors_exist(
                     route,
                     ref,
                 )
+
+
+def test_legacy_and_latest_tag_redirects_resolve_in_one_hop(
+    project: Path, routes: list[str]
+) -> None:
+    aliases = {project: ROOT, project / "preview": PREVIEW}
+    if version := os.getenv("RELEASE_VERSION"):
+        aliases[project / "docs/archive" / version] = ROOT
+    for directory, channel in aliases.items():
+        for target in routes:
+            if _channel(target) != channel:
+                continue
+            index = directory / target.removeprefix(channel) / "index.html"
+            page = BeautifulSoup(index.read_text(), "html.parser")
+            assert page.select_one(f'link[rel="canonical"][href="{ORIGIN}{target}"]'), (
+                index
+            )
+            assert page.select_one(
+                f'meta[http-equiv="refresh"][content="0; url={target}"]'
+            ), index
 
 
 def test_every_switch_points_to_the_matching_page_or_home(

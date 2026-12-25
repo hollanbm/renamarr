@@ -52,6 +52,8 @@ def test_search_loads_its_own_index_and_opens_a_result(
 def _search_for_command_polling(page: Page, channel: str) -> None:
     with page.expect_response(f"{channel}search.json") as index:
         page.goto(channel)
+        expect(page).to_have_url(channel)
+        expect(page.get_by_role("heading", level=1, name="Renamarr")).to_be_visible()
         page.get_by_role("button", name="Search").click()
         page.get_by_role("combobox", name="Search").fill("command polling")
     assert index.value.ok
@@ -59,7 +61,7 @@ def _search_for_command_polling(page: Page, channel: str) -> None:
         "option", name=re.compile("Command polling", re.IGNORECASE)
     ).first.click()
     expect(page).to_have_url(
-        re.compile(rf"{channel}configuration/command-polling/(?:\?.*)?$")
+        re.compile(rf"{re.escape(channel)}configuration/command-polling/(?:\?.*)?$")
     )
     expect(page.get_by_role("heading", level=1).locator("mark")).to_have_text(
         "Command polling"
@@ -259,20 +261,41 @@ def test_bookmark_preserves_query_and_fragment(page: Page, old: str, new: str) -
 
 
 @pytest.mark.skipif(not os.getenv("RELEASE_VERSION"), reason="Requires published tags")
-def test_tagged_docs_redirect_and_historical_navigation(page: Page) -> None:
-    archive = "/renamarr/docs/archive/"
-    path = "getting-started/installation/"
-    page.goto(f"{archive}{os.environ['RELEASE_VERSION']}/{path}")
+def test_latest_archive_tag_redirects_to_matching_guide(page: Page) -> None:
+    path = "getting-started/installation/?source=archive#docker-compose"
+    page.goto(f"/renamarr/docs/archive/{os.environ['RELEASE_VERSION']}/{path}")
     expect(page).to_have_url(f"/renamarr/docs/{path}")
+
+
+def test_archived_homepage_search_uses_its_own_index(
+    page: Page, archive_channel: str
+) -> None:
+    _search_for_command_polling(page, archive_channel)
+
+
+def test_archived_guide_pins_its_image_and_links_back_to_latest(
+    page: Page, archive_channel: str
+) -> None:
+    tag = Path(archive_channel).name
+    path = "getting-started/installation/"
+    page.goto(f"/renamarr/docs/{path}")
     page.locator(".versions summary").click()
-    page.locator(".versions").get_by_role("link", name="5.1.0 · Unsupported").click()
-    expect(page).to_have_url(f"{archive}5.1.0/{path}")
-    expect(page.locator("article")).to_contain_text("ghcr.io/hollanbm/renamarr:5.1.0")
+    page.locator(".versions").get_by_role(
+        "link", name=f"{tag} · Unsupported", exact=True
+    ).click()
+    expect(page).to_have_url(f"{archive_channel}{path}")
+    expect(page.locator("article")).to_contain_text(
+        re.compile(rf"ghcr\.io/hollanbm/renamarr:{re.escape(tag)}(?:\s|$)")
+    )
     expect(page.locator(".md-banner")).to_contain_text("unsupported")
     page.get_by_role("link", name="View latest").click()
     expect(page).to_have_url(f"/renamarr/docs/{path}")
+
+
+@pytest.mark.skipif(not os.getenv("RELEASE_VERSION"), reason="Requires published tags")
+def test_examples_missing_from_5_1_0_fall_back_to_its_homepage(page: Page) -> None:
     page.goto("/renamarr/docs/examples/")
     page.locator(".versions summary").click()
     page.locator(".versions").get_by_role("link", name="5.1.0 · Unsupported").click()
-    expect(page).to_have_url(f"{archive}5.1.0/")
-    _search_for_command_polling(page, f"{archive}5.1.0/")
+    expect(page).to_have_url("/renamarr/docs/archive/5.1.0/")
+    expect(page.get_by_role("heading", level=1, name="Renamarr")).to_be_visible()
