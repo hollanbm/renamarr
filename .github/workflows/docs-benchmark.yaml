@@ -48,10 +48,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # Checkout's temporary Git config expires before the container builds the docs.
-      - name: Trust the mounted checkout
+      # Firefox requires a home owned by the container user. Keep Git's config there too.
+      - name: Set up the Playwright container
         if: matrix.config.image != ''
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        run: |
+          export HOME=/root
+          echo "HOME=$HOME" >> "$GITHUB_ENV"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # Use the same working-tree builds on every runner, independent of new releases.
       - uses: ./.github/actions/docs-test
