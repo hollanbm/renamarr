@@ -18,18 +18,19 @@ Run `uv run --group test pytest --no-cov tests/test_config_specification.py` for
 
 ## Preview and build
 
-| Task                    | Result                                                                                   |
-| ----------------------- | ---------------------------------------------------------------------------------------- |
-| `mise run docs`         | Serve the current checkout locally with live reload.                                     |
-| `mise run docs-build`   | Check links and build release pages under `site/release/`.                               |
-| `mise run docs-preview` | Build preview pages under `site/preview/` with the warning banner and indexing disabled. |
-| `mise run docs-test`    | Build both channels and run Playwright in Chromium, Firefox and WebKit.                  |
+| Task                      | Result                                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------------- |
+| `mise run docs`           | Serve the current checkout locally with live reload.                                     |
+| `mise run docs-build`     | Check links and build release pages under `site/release/`.                               |
+| `mise run docs-preview`   | Build preview pages under `site/preview/` with the warning banner and indexing disabled. |
+| `mise run docs-test`      | Build both channels and run Playwright in Chromium, Firefox and WebKit.                  |
+| `mise run docs-test-full` | Build and test published releases alongside the local preview.                           |
 
-These tasks run Zensical in an isolated uv environment. Both local builds use your working tree. Run the [site tests](testing-the-site.md) to check navigation, links and layout in both builds.
+These tasks run Zensical in an isolated uv environment. Only `docs-test-full` checks out published tags. Run the [site tests](testing-the-site.md) to check navigation, links and layout in both builds.
 
 ## Publishing to GitHub Pages
 
-Pull requests and prereleases validate the current checkout without publishing. Pushes to `main` and stable releases rebuild the entire site. A stable release requests a workflow run on `main` so the deployment always uses the current build tools.
+Pushes to `main` that affect documentation and published stable releases rebuild the site. A stable release requests a workflow run on `main` so the deployment always uses the current build tools. Pull requests, prereleases and weekly [archive checks](testing-the-site.md#when-ci-runs) only validate the site.
 
 | Image tag   | Documentation path under `/renamarr/` | Source                         |
 | ----------- | ------------------------------------- | ------------------------------ |
