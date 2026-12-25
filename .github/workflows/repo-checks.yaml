@@ -57,7 +57,7 @@ jobs:
 
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
         with:
-          version: 2026.12.14
+          version: 2026.12.15
           install_args: python prek
 
       - name: Run formatting checks
@@ -79,7 +79,7 @@ jobs:
 
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
         with:
-          version: 2026.12.14
+          version: 2026.12.15
           install_args: python hadolint
 
       - name: Run hadolint
@@ -96,7 +96,7 @@ jobs:
 
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
         with:
-          version: 2026.12.14
+          version: 2026.12.15
           install_args: python actionlint
 
       - name: Run actionlint
