@@ -4,10 +4,13 @@ from collections.abc import Iterator
 
 import pytest
 import structlog
+from pyconfigparser import configparser
 from pytest_mock import MockerFixture
 from structlog.contextvars import merge_contextvars
 from structlog.testing import capture_logs
 from structlog.typing import EventDict
+
+configparser.hold_an_instance = False
 
 
 @pytest.fixture(autouse=True)

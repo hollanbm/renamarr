@@ -22,9 +22,6 @@ from renamarr.models.media import MediaItem
 from renamarr.protocols import ArrAdapter
 from renamarr.telemetry.fields import arr_api_key
 
-# disable config caching
-configparser.hold_an_instance = False
-
 
 class _ScheduleConfig(Protocol):
     enabled: bool

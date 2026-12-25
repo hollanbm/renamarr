@@ -86,6 +86,52 @@ checksum_source = "mise-versions"
 url = "https://github.com/direnv/direnv/releases/download/v2.38.2/direnv.windows-amd64.exe"
 url_api = "https://api.github.com/repos/direnv/direnv/releases/assets/627455613"
 
+[[tools."github:open-telemetry/weaver"]]
+version = "0.30.0"
+backend = "github:open-telemetry/weaver"
+
+[tools."github:open-telemetry/weaver"."platforms.linux-arm64"]
+checksum = "sha256:b5605ed8c6b63f4c8511e9b203f29fd4f04ba9bbf6420b45da4081a563685add"
+url = "https://github.com/open-telemetry/weaver/releases/download/v0.30.0/weaver-aarch64-unknown-linux-gnu.tar.xz"
+url_api = "https://api.github.com/repos/open-telemetry/weaver/releases/assets/903266560"
+provenance = "github-attestations"
+
+[tools."github:open-telemetry/weaver"."platforms.linux-arm64-musl"]
+checksum = "sha256:f322168b876c5a9e1373cbcbdcca5f096f3f124b5776f9f867c18b6d2e44c6a6"
+url = "https://github.com/open-telemetry/weaver/releases/download/v0.30.0/weaver-aarch64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/open-telemetry/weaver/releases/assets/903266572"
+provenance = "github-attestations"
+
+[tools."github:open-telemetry/weaver"."platforms.linux-x64"]
+checksum = "sha256:2df1261d2418029ca881d90eb1409a1d187d0f807b0b5f2ca8569c7ff5eb7791"
+url = "https://github.com/open-telemetry/weaver/releases/download/v0.30.0/weaver-x86_64-unknown-linux-gnu.tar.xz"
+url_api = "https://api.github.com/repos/open-telemetry/weaver/releases/assets/903266716"
+provenance = "github-attestations"
+
+[tools."github:open-telemetry/weaver"."platforms.linux-x64-musl"]
+checksum = "sha256:4ad17812657d1066a6cb4c2d41ae079cea9d201424f3654ef20d7bad9f827367"
+url = "https://github.com/open-telemetry/weaver/releases/download/v0.30.0/weaver-x86_64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/open-telemetry/weaver/releases/assets/903266753"
+provenance = "github-attestations"
+
+[tools."github:open-telemetry/weaver"."platforms.macos-arm64"]
+checksum = "sha256:2b9bd11dcaba8c77ad5d1d03cfdc6ff65ca0c86f2cc8d6ae113d457dae9df8a8"
+url = "https://github.com/open-telemetry/weaver/releases/download/v0.30.0/weaver-aarch64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/open-telemetry/weaver/releases/assets/903266499"
+provenance = "github-attestations"
+
+[tools."github:open-telemetry/weaver"."platforms.macos-x64"]
+checksum = "sha256:0529213781766a6dfe14e904e1a260a555b7bf3010ac7636ea05c3503e3d2c7a"
+url = "https://github.com/open-telemetry/weaver/releases/download/v0.30.0/weaver-x86_64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/open-telemetry/weaver/releases/assets/903266651"
+provenance = "github-attestations"
+
+[tools."github:open-telemetry/weaver"."platforms.windows-x64"]
+checksum = "sha256:908e218b9da965842476c5dd53de03bdba312a83ff56b5c579a6c162b94674f2"
+url = "https://github.com/open-telemetry/weaver/releases/download/v0.30.0/weaver-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/open-telemetry/weaver/releases/assets/903266697"
+provenance = "github-attestations"
+
 [[tools.hadolint]]
 version = "2.17.0"
 backend = "aqua:hadolint/hadolint"
