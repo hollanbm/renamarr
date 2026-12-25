@@ -10,6 +10,7 @@ hadolint = "2.17.0"
 actionlint = "1.7.12"
 ruff = "0.17.8"
 ty = "1.5.0"
+"github:open-telemetry/weaver" = "0.30.0"
 "pipx:pyflakes" = "4.1.0"
 "pipx:yamlfix" = "1.19.1"
 "pipx:mdformat" = "1.0.0"
@@ -36,6 +37,11 @@ run = "prek run --all-files"
 [tasks.test]
 description = "Run tests"
 run = "uv run pytest"
+
+[tasks.telemetry-check]
+description = "Validate Renamarr's OpenTelemetry conventions"
+# The upstream 1.46.0 registry still declares signal-level requirement levels removed in Weaver 0.30.
+run = "weaver registry check --registry otel/semantic-conventions --v2 --max-dependency-warnings 1"
 
 [tasks.audit]
 description = "Audit locked Python dependencies"
