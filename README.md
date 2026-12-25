@@ -6,7 +6,7 @@ Renamarr keeps existing series and movies in sync with your Sonarr and Radarr na
 
 You can also [browse the guides in this repository](docs/index.md).
 
-**[Release documentation](https://hollanbm.github.io/renamarr/)** · [Preview for main](https://hollanbm.github.io/renamarr/preview/) · [Configuration](https://hollanbm.github.io/renamarr/configuration/) · [Troubleshooting](https://hollanbm.github.io/renamarr/operations/troubleshooting/)
+**[Release documentation](https://hollanbm.github.io/renamarr/docs/)** · [Preview for main](https://hollanbm.github.io/renamarr/docs/main/) · [Archive](https://hollanbm.github.io/renamarr/docs/archive/) · [Configuration](https://hollanbm.github.io/renamarr/docs/configuration/) · [Troubleshooting](https://hollanbm.github.io/renamarr/docs/operations/troubleshooting/)
 
 ## Quick start with Docker
 
@@ -15,7 +15,7 @@ You can also [browse the guides in this repository](docs/index.md).
 3. Start Renamarr with `docker compose up -d`. Review the proposed renames with `docker compose logs -f renamarr`.
 4. Set the flag to `"false"` and recreate the container only when ready to apply changes.
 
-Jobs repeat hourly by default. You can [change the interval](https://hollanbm.github.io/renamarr/configuration/scheduling/) or use a complete example for [external scheduling](example/external-scheduler/), [file logging](example/file-logging/) or [Docker secrets](example/docker-secrets/).
+Jobs repeat hourly by default. You can [change the interval](https://hollanbm.github.io/renamarr/docs/configuration/scheduling/) or use a complete example for [external scheduling](example/external-scheduler/), [file logging](example/file-logging/) or [Docker secrets](example/docker-secrets/).
 
 ## Contributing
 

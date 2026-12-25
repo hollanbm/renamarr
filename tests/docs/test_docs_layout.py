@@ -6,9 +6,9 @@ from playwright.sync_api import Page, expect
 
 
 def test_pages_fit_desktop_tablet_and_mobile(
-    checked_page: Page, routes: list[str]
+    checked_page: Page, route_batch: tuple[str, ...]
 ) -> None:
-    for route in routes:
+    for route in route_batch:
         response = checked_page.goto(route)
         assert response and response.ok, route
         for width, height in ((1440, 900), (768, 1024), (390, 844)):
@@ -22,11 +22,14 @@ def test_pages_fit_desktop_tablet_and_mobile(
 @pytest.mark.only_browser("chromium")
 @pytest.mark.parametrize(("mode", "scheme"), [("light", "default"), ("dark", "slate")])
 def test_pages_pass_automated_wcag_checks(
-    checked_page: Page, routes: list[str], mode: Literal["light", "dark"], scheme: str
+    checked_page: Page,
+    route_batch: tuple[str, ...],
+    mode: Literal["light", "dark"],
+    scheme: str,
 ) -> None:
     checked_page.emulate_media(color_scheme=mode)
     axe = Axe()
-    for route in routes:
+    for route in route_batch:
         checked_page.goto(route)
         expect(checked_page.locator("body")).to_have_attribute(
             "data-md-color-scheme", scheme

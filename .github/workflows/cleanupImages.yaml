@@ -16,6 +16,7 @@ on:
         default: false
         type: boolean
 
+# Share the queue with buildImage.yaml so cleanup sees complete image pushes.
 concurrency:
   group: ghcr-renamarr-registry
   queue: max
@@ -104,6 +105,7 @@ jobs:
             )
             core.setOutput("delete_tags", deleteSelectors.join(","))
             core.setOutput("exclude_tags", [...excludeSelectors].join(","))
+      # Untagged images are also eligible once they are more than a day old.
       - name: Cleanup images
         uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b  # v1.3.0
         with:
@@ -116,5 +118,6 @@ jobs:
           delete-partial-images: false
           delete-orphaned-images: false
           older-than: 1 day
+          # Even with GHCR_CLEANUP_LIVE enabled, manual runs must clear dry_run to delete images.
           dry-run: ${{ vars.GHCR_CLEANUP_LIVE != 'true' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
           validate: true

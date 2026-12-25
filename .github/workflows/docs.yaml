@@ -8,20 +8,31 @@ on:
   release:
     types:
       - published
+  schedule:
+    # Check every archived page on Sundays without deploying.
+    - cron: 17 6 * * 0
   workflow_dispatch:
+    inputs:
+      validate_only:
+        description: Run all checks without publishing
+        type: boolean
+        default: false
+      video:
+        description: Keep videos of failing browser tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# Queue deployments from main together so two runs cannot publish at once.
-# Each validation run gets its own group and can run independently.
+# Publish one site at a time. Validation runs can proceed independently.
 concurrency:
-  group: docs-${{ github.ref == 'refs/heads/main' && 'pages' || github.run_id }}
+  group: docs-${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !inputs.validate_only && 'pages' || github.run_id }}
   queue: max
 
 jobs:
   # The github-pages environment allows deployments from main but excludes tags.
-  # A stable release triggers a fresh run on main to publish both channels.
+  # A stable release triggers a fresh run on main to publish all versions.
   publish-release:
     if: github.event_name == 'release' && !github.event.release.prerelease
     runs-on: ubuntu-latest
@@ -37,109 +48,100 @@ jobs:
   build:
     if: github.event_name != 'release' || github.event.release.prerelease
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    # A new commit cancels the previous check on the same PR.
+    concurrency:
+      group: docs-check-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
       publish: ${{ steps.sources.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           ref: ${{ github.ref == 'refs/heads/main' && github.ref || github.sha }}
-          path: preview
-          # The release worktree needs access to tags outside the checked-out commit.
+          # Fetch all releases for detached documentation worktrees.
           fetch-depth: 0
           persist-credentials: false
 
-      # PRs and prereleases test both channels from the same commit without publishing.
-      # On main, only preview gets newly merged content. The release site stays
-      # on the latest stable tag until the next stable release.
-      - name: Select documentation revisions
+      # Filter inside the job so unrelated PRs still get a completed check.
+      # Shared files can affect every version, so they trigger full archive tests.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d  # v4.0.3
+        id: changes
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        with:
+          filters: |
+            docs:
+              - 'docs/**'
+              - 'example/**'
+              - 'tests/test_build_docs.py'
+              - 'tests/test_docs_releases.py'
+              - 'tests/test_docs_site_assembly.py'
+              - 'mise.toml'
+              - 'mise.lock'
+            shared:
+              - 'overrides/**'
+              - 'scripts/build_docs.py'
+              - 'scripts/docs_releases.py'
+              - 'scripts/docs_site.py'
+              - 'tests/docs/**'
+              - 'zensical.toml'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.github/actions/docs-test/**'
+              - '.github/workflows/docs.yaml'
+
+      # Publishing always builds the archive. Full checks also need the tags on validation runs.
+      - name: Select validation scope and published releases
         id: sources
-        working-directory: preview
+        if: steps.changes.outcome == 'skipped' || steps.changes.outputs.docs == 'true' || steps.changes.outputs.shared == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.changes.outputs.shared == 'true' }}
+          PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.validate_only)) }}
         run: |
-          revision=HEAD
-          version=$(git rev-parse --short HEAD)
-          publish=false
-          if [[ $GITHUB_REF == refs/heads/main ]]; then
-            version=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-            revision="refs/tags/$version"
-            publish=true
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "full=$FULL" >> "$GITHUB_OUTPUT"
+          if [[ $PUBLISH == true || $FULL == true ]]; then
+            endpoint="repos/$GITHUB_REPOSITORY/releases"
+            mkdir -p site
+            gh api "$endpoint/latest" --jq .tag_name > site/releases.txt
+            gh api --paginate "$endpoint?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' >> site/releases.txt
+            echo "releases=site/releases.txt" >> "$GITHUB_OUTPUT"
           fi
 
-          git worktree add --detach ../release "$revision"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - uses: ./.github/actions/docs-test
+        if: steps.sources.outcome == 'success'
         with:
-          working-directory: preview
-          enable-cache: false
-
-      # Both builds use the preview checkout's Python builder and locked dependencies.
-      # The working directory selects each channel's docs, configuration and examples.
-      # OTHER_DOCS lets the channel switcher find matching pages in the other checkout.
-      - name: Build release documentation
-        working-directory: release
-        env:
-          DOCS_VERSION: ${{ steps.sources.outputs.version }}
-          OTHER_DOCS: ../preview/docs
-        run: uv run --project ../preview --locked --isolated --only-group docs python ../preview/scripts/build_docs.py release
-
-      - name: Build preview documentation
-        working-directory: preview
-        env:
-          OTHER_DOCS: ../release/docs
-        run: uv run --locked --isolated --only-group docs python scripts/build_docs.py preview
-
-      # Test the exact layout Pages will serve so browser checks catch broken
-      # links between the release site at the root and the preview under /preview/.
-      - name: Assemble both channels
-        run: |
-          mv release/site/release public
-          mv preview/site/preview public/preview
-
-      - name: Test the Pages artifact in Chromium, Firefox and WebKit
-        working-directory: preview
-        shell: bash
-        env:
-          DOCS_SITE: ../public
-          DOCS_RELEASE_EXAMPLES: ../release/example
-          RELEASE_VERSION: ${{ steps.sources.outputs.version }}
-        run: |
-          uv run --locked --isolated --only-group docs-test playwright install --with-deps --only-shell chromium firefox webkit
-          mkdir -p output/playwright
-          {
-            echo "preview $(git rev-parse HEAD)"
-            echo "release $RELEASE_VERSION $(git -C ../release rev-parse HEAD)"
-            uv run --locked --isolated --only-group docs-test playwright --version
-            uv run --locked --isolated --only-group docs-test playwright install --list
-            uv run --locked --isolated --only-group docs-test pytest tests/docs -v -n 3 \
-              --browser chromium --browser firefox --browser webkit
-          } 2>&1 | tee output/playwright/run.log
+          releases: ${{ steps.sources.outputs.releases }}
+          full-archive: ${{ steps.sources.outputs.full }}
+          video: ${{ inputs.video || false }}
 
       - name: Save documentation test reports and failure artifacts
-        if: always()
+        if: always() && steps.sources.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: docs-tests-${{ github.run_id }}-${{ github.run_attempt }}
-          path: preview/output/playwright/
+          path: output/playwright/
           retention-days: 7
 
       - name: Upload Playwright test results to Codecov
-        if: ${{ !cancelled() && hashFiles('preview/output/playwright/junit.xml') != '' }}
+        if: ${{ !cancelled() && hashFiles('output/playwright/junit.xml') != '' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7
         with:
-          working-directory: preview
           token: ${{ secrets.CODECOV_TOKEN }}
           report_type: test_results
           disable_search: true
           files: ./output/playwright/junit.xml
           fail_ci_if_error: true
 
+      # Deploy the exact files that passed the browser tests.
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         if: steps.sources.outputs.publish == 'true'
         with:
-          path: public
+          path: site/pages
 
   # Only this job needs permission to publish the tested Pages artifact.
   deploy:
@@ -153,6 +155,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy both channels
+      - name: Deploy documentation
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

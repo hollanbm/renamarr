@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
@@ -7,8 +8,8 @@ from xml.etree import ElementTree
 import pytest
 from bs4 import BeautifulSoup
 
-ROOT = "/renamarr/"
-PREVIEW = "/renamarr/preview/"
+ROOT = "/renamarr/docs/"
+PREVIEW = ROOT + "main/"
 ORIGIN = "https://hollanbm.github.io"
 
 
@@ -43,43 +44,84 @@ def test_all_internal_targets_and_anchors_exist(
                 if url.fragment:
                     assert unquote(url.fragment) in ids[path], (route, ref)
             else:
-                assert (project.parent / path.lstrip("/")).is_file(), (route, ref)
+                target = project.parent / path.lstrip("/")
+                assert target.is_file() or (target / "index.html").is_file(), (
+                    route,
+                    ref,
+                )
+
+
+def test_legacy_and_latest_tag_redirects_resolve_in_one_hop(
+    project: Path, routes: list[str]
+) -> None:
+    aliases = {project: ROOT, project / "preview": PREVIEW}
+    if version := os.getenv("RELEASE_VERSION"):
+        aliases[project / "docs/archive" / version] = ROOT
+    for directory, channel in aliases.items():
+        for target in routes:
+            if _channel(target) != channel:
+                continue
+            index = directory / target.removeprefix(channel) / "index.html"
+            page = BeautifulSoup(index.read_text(), "html.parser")
+            assert page.select_one(f'link[rel="canonical"][href="{ORIGIN}{target}"]'), (
+                index
+            )
+            assert page.select_one(
+                f'meta[http-equiv="refresh"][content="0; url={target}"]'
+            ), index
 
 
 def test_every_switch_points_to_the_matching_page_or_home(
     pages: dict[str, BeautifulSoup],
 ) -> None:
+    channels = {_channel(route) for route in pages}
     for route, soup in pages.items():
-        preview = route.startswith(PREVIEW)
-        current, other = (PREVIEW, ROOT) if preview else (ROOT, PREVIEW)
-        target = other + route.removeprefix(current)
-        switch = soup.select_one('[data-md-component="announce"] a')
-        assert switch and switch["href"] == (target if target in pages else other), (
-            route
-        )
+        current = _channel(route)
+        versions = soup.select(".versions nav a")
+        assert versions[-1]["href"] == ROOT + "archive/"
+        assert {_channel(str(link["href"])) for link in versions[:-1]} == channels
+        for link in versions[:-1]:
+            other = _channel(str(link["href"]))
+            target = other + route.removeprefix(current)
+            assert link["href"] == (target if target in pages else other), route
+            assert link.has_attr("aria-current") == (other == current)
+
+
+def _channel(route: str) -> str:
+    if route.startswith(PREVIEW):
+        return PREVIEW
+    if match := re.match(r"/renamarr/docs/archive/[^/]+/", route):
+        return match[0]
+    return ROOT
 
 
 def test_every_page_has_channel_metadata(pages: dict[str, BeautifulSoup]) -> None:
     for route, soup in pages.items():
-        preview = route.startswith(PREVIEW)
+        noindex = _channel(route) != ROOT
         assert [tag["href"] for tag in soup.select('link[rel="canonical"]')] == [
             ORIGIN + route
         ], route
         assert (
-            bool(soup.select('meta[name="robots"][content*="noindex"]')) == preview
+            bool(soup.select('meta[name="robots"][content*="noindex"]')) == noindex
         ), route
 
 
-def test_navigation_and_sitemap_cover_each_channel(
+def test_navigation_sitemap_and_search_cover_all_versions(
+    project: Path, pages: dict[str, BeautifulSoup]
+) -> None:
+    for channel in sorted({_channel(route) for route in pages}):
+        _check_navigation_and_sitemap(project, pages, channel)
+        _check_search_index(project, pages, channel)
+
+
+def _check_navigation_and_sitemap(
     project: Path, pages: dict[str, BeautifulSoup], channel: str
 ) -> None:
     nav = pages[channel].select(
         'nav[aria-label="Navigation"] a.md-nav__link[href]:not([href^="#"])'
     )
     order = [urljoin(channel, str(link["href"])) for link in nav]
-    expected = {
-        route for route in pages if route.startswith(PREVIEW) == (channel == PREVIEW)
-    }
+    expected = {route for route in pages if _channel(route) == channel}
     assert set(order) == expected
     sitemap = ElementTree.parse(project.parent / channel.lstrip("/") / "sitemap.xml")
     assert {loc.text for loc in sitemap.findall(".//{*}loc")} == {
@@ -93,7 +135,7 @@ def test_navigation_and_sitemap_cover_each_channel(
             ), (route, direction)
 
 
-def test_index_matches_the_rendered_headings_and_content(
+def _check_search_index(
     project: Path, pages: dict[str, BeautifulSoup], channel: str
 ) -> None:
     items = json.loads(
@@ -101,7 +143,7 @@ def test_index_matches_the_rendered_headings_and_content(
     )["items"]
     entries = {urljoin(channel, item["location"]): item for item in items}
     for route, soup in pages.items():
-        if route.startswith(PREVIEW) != (channel == PREVIEW):
+        if _channel(route) != channel:
             continue
         article = soup.select_one("article")
         assert article, route

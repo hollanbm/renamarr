@@ -52,11 +52,11 @@ run = "uv run --locked --isolated --only-group docs zensical serve"
 
 [tasks.docs-build]
 description = "Build and validate release documentation"
-run = "uv run --locked --isolated --only-group docs python scripts/build_docs.py release"
+run = "uv run --locked --isolated --only-group docs python -m scripts.build_docs release"
 
 [tasks.docs-preview]
 description = "Build and validate preview documentation"
-run = "uv run --locked --isolated --only-group docs python scripts/build_docs.py preview"
+run = "uv run --locked --isolated --only-group docs python -m scripts.build_docs preview"
 
 [tasks.docs-test]
 description = "Test both documentation channels in Chromium, Firefox and WebKit"
@@ -66,3 +66,21 @@ run = [
   "uv run --locked --isolated --only-group docs-test playwright install --only-shell chromium firefox webkit",
   "uv run --locked --isolated --only-group docs-test pytest tests/docs -n 3 --browser chromium --browser firefox --browser webkit",
 ]
+
+[tasks.docs-test-full]
+description = "Rebuild published releases and test every archived page"
+run = '''
+set -eu
+mkdir -p site
+endpoint='repos/{owner}/{repo}/releases'
+gh api "$endpoint/latest" --jq .tag_name > site/releases.txt
+gh api --paginate "$endpoint?per_page=100" \
+  --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' >> site/releases.txt
+uv run --locked --isolated --only-group docs python -m scripts.build_docs pages --releases site/releases.txt
+uv run --locked --isolated --only-group docs-test playwright install --only-shell chromium firefox webkit
+export DOCS_SITE=site/pages
+RELEASE_VERSION=$(head -n 1 site/releases.txt)
+export RELEASE_VERSION
+uv run --locked --isolated --only-group docs-test pytest tests/docs -n 3 --full-archive \
+  --browser chromium --browser firefox --browser webkit
+'''

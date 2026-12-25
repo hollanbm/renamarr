@@ -13,6 +13,7 @@ env:
   CI: true
 
 jobs:
+  # Each job installs only the groups it needs. --no-sync reuses that environment.
   pytest:
     runs-on: ubuntu-latest
     steps:
@@ -36,6 +37,7 @@ jobs:
       - name: Test with pytest
         run: uv run --no-sync pytest --junitxml=junit.xml -o junit_family=legacy
 
+      # Send coverage and test results separately so Codecov can show both after a failure.
       - name: Upload coverage
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7
@@ -99,6 +101,7 @@ jobs:
         with:
           enable-cache: true
 
+      # ty checks the browser tests too, so it needs their Playwright imports.
       - name: Install type-check dependencies
         run: uv sync --locked --group dev --group test --group docs-test
 

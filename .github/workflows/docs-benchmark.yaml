@@ -1,0 +1,90 @@
+name: Documentation benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      repeat:
+        description: Run five samples per configuration instead of one
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    # The summary groups samples by the text before " / " in each job name.
+    name: ${{ matrix.config.id }} / ${{ matrix.sample }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        # Each sample runs every configuration once.
+        sample: ${{ fromJSON(inputs.repeat && '[1,2,3,4,5]' || '[1]') }}
+        # An empty image runs directly on the Ubuntu runner.
+        config:
+          - id: cli-load-3
+            image: ''
+            workers: 3
+            distribution: load
+          - id: cli-worksteal-3
+            image: ''
+            workers: 3
+            distribution: worksteal
+          - id: cli-worksteal-4
+            image: ''
+            workers: 4
+            distribution: worksteal
+          # Match the image to the Playwright version in uv.lock.
+          - id: container-load-3
+            image: mcr.microsoft.com/playwright/python:v1.66.1-noble@sha256:1d5f6a9023d01cfbde83df74ac04bd7993bdde2ca3533ae78d1d06db8a2bc9f2
+            workers: 3
+            distribution: load
+    container: ${{ matrix.config.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Use the same working-tree builds on every runner, independent of new releases.
+      - uses: ./.github/actions/docs-test
+        with:
+          workers: ${{ matrix.config.workers }}
+          distribution: ${{ matrix.config.distribution }}
+          preinstalled: ${{ matrix.config.image != '' }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: failure()
+        with:
+          name: docs-benchmark-${{ matrix.config.id }}-${{ matrix.sample }}-${{ github.run_attempt }}
+          path: output/playwright/
+          retention-days: 7
+
+  # Report partial results, but exclude failed jobs from the median.
+  summary:
+    needs: benchmark
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Compare whole jobs including container pulls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |-
+          {
+            echo '### Documentation benchmark'
+            echo '| Configuration | Successful jobs | Median seconds |'
+            echo '| --- | ---: | ---: |'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+              jq -r '
+                .jobs | map(select(.name | contains(" / "))) | group_by(.name | split(" / ")[0])[] |
+                (.[0].name | split(" / ")[0]) as $id |
+                [ .[] | select(.conclusion == "success") |
+                  (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601) ] | sort |
+                (length / 2 | floor) as $mid |
+                (if length == 0 then "n/a" elif length % 2 == 1 then .[$mid] else (.[$mid-1] + .[$mid]) / 2 end) as $median |
+                "| \($id) | \(length) | \($median) |"'
+          } >> "$GITHUB_STEP_SUMMARY"

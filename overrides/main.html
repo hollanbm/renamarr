@@ -5,21 +5,65 @@
   <style>
     [data-md-color-scheme="default"] .md-nav__link--active .md-ellipsis { color: #3549bc; }
     [data-md-color-scheme="slate"] .md-nav__link--active .md-ellipsis { color: #91a3ff; }
+    .md-banner { overflow: visible; padding-block: .45rem; }
+    .md-banner__inner { margin-block: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+    .md-banner .versions { position: relative; margin: 0; border: 0; padding: 0; box-shadow: none; background: none; color: inherit; font-size: inherit; }
+    .md-banner .md-typeset .versions summary { cursor: pointer; margin: 0; padding: .2rem .5rem; border: 1px solid currentColor; border-radius: .25rem; background: none; }
+    .md-banner .versions summary::before, .md-banner .versions summary::after { display: none; }
+    .versions nav { position: absolute; z-index: 10; top: calc(100% + .2rem); left: 0; width: min(14rem, 90vw); max-height: 65vh; overflow: auto; padding: .25rem; border-radius: .3rem; background: var(--md-default-bg-color); color: var(--md-default-fg-color); box-shadow: 0 .15rem .65rem #0004; }
+    .md-banner .versions nav a { display: block; padding: .45rem .6rem; color: inherit; border-radius: .2rem; }
+    .versions nav a:is([aria-current], :hover, :focus-visible) { background: var(--md-accent-fg-color--transparent); }
+    .versions nav a:last-child { border-top: 1px solid var(--md-default-fg-color--lightest); }
   </style>
-  {% if config.extra.channel == "preview" %}
+  {% if config.extra.channel in ["preview", "archive"] %}
     <meta name="robots" content="noindex">
   {% endif %}
 {% endblock %}
 
 {% block announce %}
-  {% set path = page.url if page.url in config.extra.other_pages else "" %}
-  {% if config.extra.channel == "preview" %}
-    <strong>Preview · {{ config.extra.revision | e }}</strong>
-    Use the <code>main</code> image for unreleased features.
-    <a href="/renamarr/{{ path | e }}">View release</a>
-  {% elif config.extra.channel == "release" %}
-    <strong>Release · {{ config.extra.revision | e }}</strong>
-    <a href="/renamarr/preview/{{ path | e }}">View preview</a>
+  {% set extra = config.extra %}
+  {% if extra.versions %}
+    {% macro label(version) -%}
+      {%- if version.channel == "release" -%}Latest · {{ version.revision | e }}
+      {%- elif version.channel == "preview" -%}main · Preview
+      {%- else -%}{{ version.revision | e }} · Unsupported
+      {%- endif -%}
+    {%- endmacro %}
+    <details class="versions">
+      <summary><strong>{{ label(extra) }}</strong> ▾</summary>
+      <nav aria-label="Documentation versions">
+        {% for version in extra.versions %}
+          {% set current = version.channel == extra.channel and version.revision == extra.revision %}
+          {% set path = page.url if current or page.url in version.pages else "" %}
+          <a href="{{ extra.root }}{{ version.path }}{{ path | e }}"{% if current %} aria-current="page"{% endif %}>
+            {% if current %}✓ {% endif %}{{ label(version) }}
+          </a>
+        {% endfor %}
+        <a href="{{ extra.root }}archive/">Browse all releases</a>
+      </nav>
+    </details>
+    {% if extra.channel == "preview" %}
+      <span>Use the <code>main</code> image for unreleased features · <code>{{ extra.revision | e }}</code></span>
+    {% elif extra.channel == "archive" %}
+      <span>This release is unsupported.
+        <a href="{{ extra.root }}{{ (page.url if page.url in extra.versions[0].pages else '') | e }}">View latest</a>
+      </span>
+    {% endif %}
+    <script>
+      const picker = document.querySelector(".versions")
+      document.addEventListener("click", event => {
+        if (!picker.contains(event.target)) picker.open = false
+      })
+      picker.addEventListener("focusout", event => {
+        if (event.relatedTarget && !picker.contains(event.relatedTarget)) picker.open = false
+      })
+      picker.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+          picker.open = false
+          picker.querySelector("summary").focus()
+        }
+      })
+    </script>
   {% else %}
     Local documentation
   {% endif %}

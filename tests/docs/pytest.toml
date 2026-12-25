@@ -1,10 +1,12 @@
 [pytest]
+pythonpath = ["../.."]
 addopts = [
   "--import-mode=importlib",
   "--output=output/playwright/results",
   "--junitxml=output/playwright/junit.xml",
   "--tracing=retain-on-failure",
   "--screenshot=only-on-failure",
-  "--video=retain-on-failure",
+  "--video=off",
+  "--durations=20",
 ]
 filterwarnings = ["error"]

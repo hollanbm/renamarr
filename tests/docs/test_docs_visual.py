@@ -30,8 +30,8 @@ def test_preview_layout(
     page = checked_page
     page.set_viewport_size({"width": width, "height": height})
     page.emulate_media(color_scheme=mode, reduced_motion="reduce")
-    page.goto(f"/renamarr/preview/{path}")
-    page.locator('[data-md-component="announce"] strong').evaluate(
+    page.goto(f"/renamarr/docs/main/{path}")
+    page.locator('[data-md-component="announce"] code:last-child').evaluate(
         r"el => el.textContent = el.textContent.replace(/[0-9a-f]{7,}$/, 'abcdef0')"
     )
     font = files("font_roboto").joinpath("files/Roboto-Regular.ttf").read_bytes()
