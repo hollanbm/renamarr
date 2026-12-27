@@ -21,6 +21,7 @@ from renamarr.models.media import (
 )
 from renamarr.protocols import ArrAdapter
 from renamarr.renamarr import Renamarr
+from renamarr.telemetry.configuration import Telemetry
 
 
 @pytest.mark.parametrize(
@@ -68,7 +69,8 @@ def test_instance_trace(
     )
     app = Main()
     mocker.patch(
-        "main.telemetry", return_value=nullcontext(provider.get_tracer("renamarr"))
+        "main.telemetry",
+        return_value=nullcontext(Telemetry(provider.get_tracer("renamarr"))),
     )
     app.start()
     *descendants, root = sink.get_finished_spans()

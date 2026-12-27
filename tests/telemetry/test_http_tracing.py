@@ -77,8 +77,8 @@ def test_ipv6_filter_preserves_port_and_base_path_boundaries(host: str) -> None:
 
 def test_unscoped_client_spans_are_discarded(sink: InMemorySpanExporter) -> None:
     with (
-        telemetry(TelemetrySettings(traces=True)) as tracer,
-        tracer.start_as_current_span("unrelated", kind=SpanKind.CLIENT),
+        telemetry(TelemetrySettings(traces=True)) as signals,
+        signals.tracer.start_as_current_span("unrelated", kind=SpanKind.CLIENT),
     ):
         pass
     assert not sink.get_finished_spans()
@@ -102,8 +102,8 @@ def test_compact_trace_includes_slow_preview_body_download(
         urllib3.HTTPConnectionPool, "_make_request", return_value=response
     )
     with (
-        telemetry(TelemetrySettings(traces=True)) as tracer,
-        phase_span(tracer, ScanPhase.FILE_RENAMES),
+        telemetry(TelemetrySettings(traces=True)) as signals,
+        phase_span(signals.tracer, ScanPhase.FILE_RENAMES),
         arr_destination.set("http://arr.test"),
         closing(
             create_arr_adapter(service, arr_destination.get(), uuid4().hex)
@@ -130,8 +130,8 @@ def test_incomplete_body_is_a_transport_error_after_successful_headers(
         return_value=urllib3.HTTPResponse(body=body, preload_content=False, status=200),
     )
     with (
-        telemetry(TelemetrySettings(traces=True)) as tracer,
-        phase_span(tracer, ScanPhase.DISCOVERY),
+        telemetry(TelemetrySettings(traces=True)) as signals,
+        phase_span(signals.tracer, ScanPhase.DISCOVERY),
         arr_destination.set("http://arr.test"),
         closing(
             create_arr_adapter(ArrService.SONARR, arr_destination.get(), uuid4().hex)
@@ -161,11 +161,11 @@ def test_http_enrichment_respects_sdk_attribute_limits(
     )
     item = MediaItem(1, "Sample Movie Title", "/media/Sample Movie Title")
     with (
-        telemetry(TelemetrySettings(traces=True, full_trace=True)) as tracer,
+        telemetry(TelemetrySettings(traces=True, full_trace=True)) as signals,
         arr_destination.set("http://arr.test"),
-        item_span(tracer, "file_preview", item),
+        item_span(signals.tracer, "file_preview", item),
         arr_api_call.set(ArrOperation.FILE_PREVIEW),
-        tracer.start_as_current_span("GET", kind=SpanKind.CLIENT),
+        signals.tracer.start_as_current_span("GET", kind=SpanKind.CLIENT),
     ):
         pass
     request, parent = sink.get_finished_spans()
@@ -181,12 +181,14 @@ def test_compact_trace_summarizes_fast_calls_and_keeps_slow_requests(
     sink: InMemorySpanExporter,
 ) -> None:
     with (
-        telemetry(TelemetrySettings(traces=True)) as tracer,
-        phase_span(tracer, ScanPhase.FILE_RENAMES),
+        telemetry(TelemetrySettings(traces=True)) as signals,
+        phase_span(signals.tracer, ScanPhase.FILE_RENAMES),
         arr_api_call.set(ArrOperation.FILE_PREVIEW),
     ):
         for duration_ms in [5] * 2190 + [499, 500]:
-            request = tracer.start_span("GET", kind=SpanKind.CLIENT, start_time=1)
+            request = signals.tracer.start_span(
+                "GET", kind=SpanKind.CLIENT, start_time=1
+            )
             request.end(end_time=1 + duration_ms * 1_000_000)
     slow, phase = sink.get_finished_spans()
     assert slow.name == "GET /api/v3/rename"
@@ -224,8 +226,8 @@ def test_transport_errors_are_sanitized_and_respect_sampling(
         urllib3.HTTPConnectionPool, "_make_request", side_effect=RuntimeError("private")
     )
     with (
-        telemetry(TelemetrySettings(traces=True)) as tracer,
-        tracer.start_as_current_span("scan"),
+        telemetry(TelemetrySettings(traces=True)) as signals,
+        signals.tracer.start_as_current_span("scan"),
         arr_destination.set("http://arr.test:80"),
         arr_api_call.set(ArrOperation.FILE_PREVIEW),
         urllib3.PoolManager() as client,
@@ -260,7 +262,7 @@ def test_only_active_arr_requests_propagate_across_concurrent_scans(
 
     def scan(base: str, other: str) -> None:
         with (
-            tracer.start_as_current_span(base),
+            signals.tracer.start_as_current_span(base),
             arr_destination.set(base),
             urllib3.PoolManager() as client,
         ):
@@ -273,7 +275,7 @@ def test_only_active_arr_requests_propagate_across_concurrent_scans(
                     client.request("GET", base + "/invalid")
 
     with (
-        telemetry(TelemetrySettings(traces=True, full_trace=True)) as tracer,
+        telemetry(TelemetrySettings(traces=True, full_trace=True)) as signals,
         ThreadPoolExecutor(2) as pool,
     ):
         first = "http://arr.test/one"
@@ -304,17 +306,19 @@ def test_exclusions_apply_to_application_and_http_spans_without_changing_outcome
         RENAMARR_TRACE_EXCLUDE="paths,host,instance,errors",
     )
     with (
-        telemetry(TelemetrySettings.from_environment()) as tracer,
+        telemetry(TelemetrySettings.from_environment()) as signals,
         arr_destination.set("https://arr.test"),
         arr_api_key.set("sample/key value"),
-        tracer.start_as_current_span(
+        signals.tracer.start_as_current_span(
             "scan", attributes={"renamarr.instance": "example"}
         ),
         item_span(
-            tracer, "file_preview", MediaItem(3, "sample/key value", "/media/sample")
+            signals.tracer,
+            "file_preview",
+            MediaItem(3, "sample/key value", "/media/sample"),
         ),
         arr_api_call.set(ArrOperation.FILE_PREVIEW),
-        tracer.start_as_current_span("GET", kind=SpanKind.CLIENT) as request,
+        signals.tracer.start_as_current_span("GET", kind=SpanKind.CLIENT) as request,
     ):
         request.set_status(StatusCode.ERROR)
         assert (

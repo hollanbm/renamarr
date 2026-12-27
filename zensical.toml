@@ -41,9 +41,14 @@ nav = [
       ] },
       { "OpenTelemetry" = [
         "configuration/opentelemetry/index.md",
-        "configuration/opentelemetry/trace-detail.md",
-        "configuration/opentelemetry/instrumentation.md",
-        "configuration/opentelemetry/trace-exclusions.md",
+        "configuration/opentelemetry/metrics.md",
+        "configuration/opentelemetry/traces.md",
+        "configuration/opentelemetry/collector.md",
+        { "Trace settings" = [
+          "configuration/opentelemetry/trace-detail.md",
+          "configuration/opentelemetry/trace-exclusions.md",
+          "configuration/opentelemetry/instrumentation.md",
+        ] },
         "configuration/opentelemetry/reference.md",
       ] },
     ] },

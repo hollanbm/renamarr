@@ -19,7 +19,9 @@ Enable each job and choose what to rename in its [job options](instances.md#job-
 ## Observability
 
 - [Logging](logging/index.md) — Read scan results, choose an output format or save a log file for each instance.
-- [OpenTelemetry](opentelemetry/index.md) — Export logs and traces to a collector and control which fields appear in traces.
+- [OpenTelemetry](opentelemetry/index.md) — Connect Renamarr to your monitoring tools.
+- [Metrics](opentelemetry/metrics.md) — Track scan times, failures and verified renames over time.
+- [Traces](opentelemetry/traces.md) — See where one scan spent its time or which step failed.
 
 ## Full specification
 

@@ -233,6 +233,7 @@ class TestMain:
             rename_folders=False,
             command_polling=CommandPollingSettings(45, 5),
             tracer=mocker.ANY,
+            metrics=mocker.ANY,
             dry_run=False,
             full_trace=False,
             disabled_instrumentations=frozenset(),
@@ -469,6 +470,7 @@ radarr:
             rename_folders=True,
             command_polling=config.sonarr[0].renamarr.command_polling,
             tracer=mocker.ANY,
+            metrics=mocker.ANY,
             dry_run=False,
             full_trace=False,
             disabled_instrumentations=frozenset(),
@@ -542,6 +544,7 @@ radarr:
             "main.create_arr_adapter", return_value=adapter
         )
         renamarr = mocker.patch("main.Renamarr")
+        renamarr.return_value.scan.return_value.successful = True
         lifecycle = mocker.Mock()
         lifecycle.attach_mock(renamarr.return_value.scan, "scan")
         lifecycle.attach_mock(adapter.close, "close")
@@ -574,6 +577,7 @@ radarr:
             rename_folders=service_config.renamarr.rename_folders,
             command_polling=service_config.renamarr.command_polling,
             tracer=mocker.ANY,
+            metrics=mocker.ANY,
             dry_run=dry_run,
             full_trace=False,
             disabled_instrumentations=frozenset(),
@@ -640,6 +644,7 @@ radarr:
                 rename_folders=instance_config.renamarr.rename_folders,
                 command_polling=instance_config.renamarr.command_polling,
                 tracer=mocker.ANY,
+                metrics=mocker.ANY,
                 dry_run=True,
                 full_trace=False,
                 disabled_instrumentations=frozenset(),
@@ -729,6 +734,7 @@ radarr:
             rename_folders=config.radarr[0].renamarr.rename_folders,
             command_polling=config.radarr[0].renamarr.command_polling,
             tracer=mocker.ANY,
+            metrics=mocker.ANY,
             dry_run=False,
             full_trace=False,
             disabled_instrumentations=frozenset(),
@@ -760,6 +766,7 @@ radarr:
             rename_folders=True,
             command_polling=config.radarr[0].renamarr.command_polling,
             tracer=mocker.ANY,
+            metrics=mocker.ANY,
             dry_run=False,
             full_trace=False,
             disabled_instrumentations=frozenset(),

@@ -12,18 +12,25 @@ from pytest_mock import MockerFixture
 from scripts import weaver_live_check as live
 
 
-def _report(*entries: tuple[str, str], matched: int = 1) -> bytes:
+def _report(
+    *entries: tuple[str, str],
+    matched: int = 1,
+    signal_type: str = "span",
+    total: int = 1,
+) -> bytes:
     return json.dumps(
         {
             "statistics": {
-                "total_entities_by_type": {"span": 1, "log": 1},
+                "total_entities_by_type": {"span": 1, "log": 1, "metric": total},
                 "seen_registry_spans": {"renamarr.scan": matched},
+                "seen_registry_metrics": {"renamarr.scan.count": matched},
                 "matchers": [{"id": "renamarr.log", "matched": 1, "errors": 0}],
             },
             "samples": [
                 {
                     "type": "PolicyFinding",
                     "id": finding,
+                    "signal_type": signal_type,
                     "context": {"attribute_key": field},
                 }
                 for finding, field in entries
@@ -51,6 +58,7 @@ def test_reports_findings_separately_from_control(
                 "receiver": {
                     "/v1/logs": [body],
                     "/v1/traces": [b"trace"],
+                    "/v1/metrics": [b"metrics"],
                     "/reject": [b"rejected"],
                 }
             }
@@ -75,21 +83,34 @@ def test_reports_findings_separately_from_control(
             else _report(),
             _report(),
             _report(("type_mismatch", "renamarr.dry_run")),
+            _report(
+                (
+                    "conditionally_required_attribute_not_present",
+                    "renamarr.failure_reason",
+                ),
+                signal_type="metric",
+            )
+            if ci
+            else _report(("missing_attribute", "service.name"), signal_type="resource"),
         ],
     )
     live._main()
     expected = [("/v1/traces", b"trace"), ("/v1/logs", body)]
     assert replay.call_args_list[:2] == [mocker.call(expected)] * 2
-    assert b"invalid" in replay.call_args.args[0][0][1]
+    assert b"invalid" in replay.call_args_list[2].args[0][0][1]
+    assert replay.call_args == mocker.call([("/v1/metrics", b"metrics")] * 2)
     output = capsys.readouterr().out
     assert "Negative control detected `type_mismatch`" in output
+    assert "OTLP exports covered every workflow metric" in output
     assert "| `type_mismatch` | `renamarr.dry_run`" not in output
     if ci:
         assert summary.read_text() == output
         assert "Known HTTP | `deprecated` | `http.method`" in output
         assert "Review | `type_mismatch` | `renamarr.instance`" in output
+        assert "renamarr.failure_reason" in output
         assert "<details>" in output
     else:
+        assert "Review | `missing_attribute` | `service.name`" in output
         assert "<details>" not in output
 
 
@@ -126,6 +147,26 @@ def test_missing_matches_or_required_exclusion_fields_fail(
     mocker.patch.object(live, "_replay", side_effect=[_report(), report])
     with pytest.raises(AssertionError, match=expected):
         live._main()
+
+
+@pytest.mark.parametrize(
+    ("report", "expected"),
+    [
+        (_report(matched=0), r"renamarr\.scan\.count"),
+        (_report(total=2), r"renamarr\.scan\.count"),
+        (
+            _report(("missing_attribute", "renamarr.media.id"), signal_type="metric"),
+            "missing_attribute",
+        ),
+        (_report(("unit_mismatch", "metric"), signal_type="metric"), "unit_mismatch"),
+    ],
+)
+def test_metric_replay_rejects_missing_or_unmatched_metrics_and_invalid_fields(
+    report: bytes, expected: str, mocker: MockerFixture
+) -> None:
+    mocker.patch.object(live, "_replay", return_value=report)
+    with pytest.raises(AssertionError, match=expected):
+        live._assess([], mode="metrics")
 
 
 def test_replay_stops_before_reading_report(mocker: MockerFixture) -> None:

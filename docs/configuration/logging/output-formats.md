@@ -52,7 +52,7 @@ JSON and logfmt emit one record per line, including when a message or traceback 
 | `module`, `func_name`, `lineno` | Every record when `LOG_LEVEL=DEBUG`.                                                             |
 | `exception`                     | Records with an attached exception. Tracebacks omit local variable values.                       |
 
-With [OpenTelemetry tracing](../opentelemetry/index.md#traces-and-logs) enabled, local records inside a span also carry `trace_id` and `span_id`. Local format settings do not change the OTLP export.
+With tracing enabled, use `trace_id` to [find the scan](../opentelemetry/traces.md#find-a-scan) and `span_id` to find the step that produced the message. Changing the local format leaves exported logs unchanged.
 
 ## Update failure alerts
 

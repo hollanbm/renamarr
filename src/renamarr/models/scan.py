@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
 
 
 class ScanPhase(StrEnum):
@@ -19,6 +20,17 @@ class WorkSummary:
     failed: int = 0
     skipped: int = 0
     planned: int = 0
+
+    @property
+    def outcome(self) -> Literal["failed", "planned", "success", "skipped"]:
+        """Summarize a phase, giving partial failures priority over completed work."""
+        if self.failed:
+            return "failed"
+        if self.planned:
+            return "planned"
+        if self.success:
+            return "success"
+        return "skipped"
 
     def counters(self, phase: ScanPhase) -> dict[str, int]:
         """Return the phase counters used by logs and traces."""

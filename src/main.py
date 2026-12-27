@@ -1,17 +1,17 @@
 import os
 import signal
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from sys import exit
-from time import sleep
+from time import perf_counter, sleep
 from types import FrameType
 from typing import NoReturn, Protocol
 
 import schedule
 from dotenv import load_dotenv
 from opentelemetry.context import Context
-from opentelemetry.trace import Tracer
+from opentelemetry.trace import Span
 from pyconfigparser import ConfigError, ConfigFileNotFoundError, configparser
 from schema import SchemaError
 from structlog.contextvars import bound_contextvars
@@ -24,9 +24,10 @@ from renamarr.healthcheck.health_reporter import HealthReporter
 from renamarr.logging_config import LoggingConfigurator
 from renamarr.models.command import CommandPollingSettings
 from renamarr.renamarr import Renamarr
-from renamarr.telemetry.configuration import TelemetrySettings, telemetry
-from renamarr.telemetry.fields import arr_api_key, redact
+from renamarr.telemetry.configuration import Telemetry, TelemetrySettings, telemetry
+from renamarr.telemetry.fields import arr_api_key
 from renamarr.telemetry.http import arr_destination
+from renamarr.telemetry.metrics import ScanMetrics, WorkflowMetrics
 from renamarr.telemetry.tracing import mark_exception, record_scan
 
 logger = get_logger("renamarr.main")
@@ -91,7 +92,8 @@ class Main:
         self._logging_configurator = LoggingConfigurator()
         self._settings = TelemetrySettings.from_environment()
         self._logging_configurator.configure_stdout(correlate=self._settings.traces)
-        self._tracer: Tracer
+        self._telemetry: Telemetry
+        self._metrics: WorkflowMetrics
 
     def __renamarr_job(self, service: ArrService, config: _ArrInstanceConfig) -> None:
         with (
@@ -99,42 +101,51 @@ class Main:
             bound_contextvars(service=service.value, instance=config.name),
             arr_destination.set(config.url),
             arr_api_key.set(config.api_key),
-            self._tracer.start_as_current_span(
+        ):
+            metrics = ScanMetrics(
+                self._metrics, service.value, config.name, self._dry_run
+            )
+            with self._telemetry.tracer.start_as_current_span(
                 "renamarr.scan",
                 context=Context(),
-                attributes={
-                    "renamarr.service": service.value,
-                    "renamarr.instance": redact(config.name),
-                    "renamarr.dry_run": self._dry_run,
-                },
+                attributes=metrics.attributes,
                 record_exception=False,
                 set_status_on_exception=False,
-            ) as span,
-        ):
-            try:
-                adapter = create_arr_adapter(
-                    service=service,
-                    url=config.url,
-                    api_key=config.api_key,
-                )
+            ) as span:
+                successful = False
+                started_at = perf_counter()
                 try:
-                    result = Renamarr(
-                        name=config.name,
-                        adapter=adapter,
-                        dry_run=self._dry_run,
-                        analyze_files=config.renamarr.analyze_files,
-                        rename_folders=config.renamarr.rename_folders,
-                        command_polling=config.renamarr.command_polling,
-                        tracer=self._tracer,
-                        full_trace=self._settings.full_trace,
-                        disabled_instrumentations=self._settings.disabled_instrumentations,
-                    ).scan()
-                    record_scan(span, result)
+                    successful = self._run_scan(service, config, span, metrics)
+                except Exception as error:
+                    mark_exception(span, error)
+                    logger.exception("Unexpected failure while running Renamarr")
                 finally:
-                    adapter.close()
-            except Exception as error:
-                mark_exception(span, error)
-                logger.exception("Unexpected failure while running Renamarr")
+                    metrics.record_scan(perf_counter() - started_at, successful)
+
+    def _run_scan(
+        self,
+        service: ArrService,
+        config: _ArrInstanceConfig,
+        span: Span,
+        metrics: ScanMetrics,
+    ) -> bool:
+        with closing(
+            create_arr_adapter(service=service, url=config.url, api_key=config.api_key)
+        ) as adapter:
+            result = Renamarr(
+                name=config.name,
+                adapter=adapter,
+                dry_run=self._dry_run,
+                analyze_files=config.renamarr.analyze_files,
+                rename_folders=config.renamarr.rename_folders,
+                command_polling=config.renamarr.command_polling,
+                tracer=self._telemetry.tracer,
+                metrics=metrics,
+                full_trace=self._settings.full_trace,
+                disabled_instrumentations=self._settings.disabled_instrumentations,
+            ).scan()
+            record_scan(span, result)
+            return result.successful
 
     def __schedule_renamarr(
         self, service: ArrService, config: _ArrInstanceConfig
@@ -155,8 +166,8 @@ class Main:
 
     def start(self) -> None:
         """Run one-shot or scheduled jobs within the telemetry lifetime."""
-        with telemetry(self._settings) as tracer:
-            self._tracer = tracer
+        with telemetry(self._settings) as self._telemetry:
+            self._metrics = WorkflowMetrics(self._telemetry.meter)
             self._start()
 
     def _start(self) -> None:

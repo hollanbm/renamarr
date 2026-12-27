@@ -1,6 +1,6 @@
 # Trace detail
 
-Use `RENAMARR_TRACE_DETAIL` to choose how much of each scan you see. Start with `compact` for routine monitoring. Switch to `full` to investigate a specific item or follow every request to Sonarr or Radarr.
+Start with a [compact trace](traces.md) to find a slow step. Set `RENAMARR_TRACE_DETAIL` to `full` to follow a particular movie or series. You’ll also see every request to Sonarr or Radarr.
 
 | Span or summary                    | `compact` (default)                                         | `full`                    |
 | ---------------------------------- | ----------------------------------------------------------- | ------------------------- |
@@ -9,7 +9,7 @@ Use `RENAMARR_TRACE_DETAIL` to choose how much of each scan you see. Start with 
 | HTTP spans                         | Writes, failed requests and requests taking at least 500 ms | All instrumented requests |
 | HTTP summaries on phase spans      | All instrumented requests                                   | All instrumented requests |
 
-[Disabled instrumentation](instrumentation.md) takes precedence over either mode. Use [trace exclusions](trace-exclusions.md) to limit which fields appear on the spans you keep.
+You can [turn off parts of a trace](instrumentation.md) in either mode or [hide fields](trace-exclusions.md) on the steps you keep.
 
 ## Compact mode
 
@@ -26,7 +26,7 @@ renamarr.file_renames
 
 ```yaml
 environment:
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
   RENAMARR_TRACE_DETAIL: full
 ```
 
@@ -46,7 +46,7 @@ renamarr.file_renames
 
 Each `renamarr.item` span measures a `file_preview`, `file_verification` or `folder_preview` operation. A successful preview means Renamarr found work to do. Shared batch submissions and waits belong to the phase.
 
-Full mode can generate thousands of spans per scan. Remove `RENAMARR_TRACE_DETAIL` to return to compact mode, or use [sampling](index.md#resources-and-sampling) to retain full detail for a fraction of scans.
+Full mode can generate thousands of spans per scan. Remove `RENAMARR_TRACE_DETAIL` to return to compact mode, or [save fewer traces](traces.md#save-fewer-traces) to keep full detail for a fraction of scans.
 
 ## Reading a trace
 

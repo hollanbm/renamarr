@@ -47,18 +47,22 @@ Set these in the process environment or under `services.renamarr.environment` in
 
 ### OpenTelemetry
 
-Export stays off until you set an endpoint. Review [which fields are exported](opentelemetry/trace-exclusions.md#exported-data) before connecting a collector.
+Renamarr sends nothing to a collector by default. A [shared URL](opentelemetry/index.md#quick-start) enables logs and [traces](opentelemetry/traces.md). [Turn on metrics](opentelemetry/metrics.md#turn-on-metrics) separately. Review [what Renamarr sends](opentelemetry/trace-exclusions.md#exported-data) before connecting a collector.
 
 | Variable                                                                 | Default                        | Meaning                                                                                                           |
 | ------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `OTEL_SDK_DISABLED`                                                      | `false`                        | Set to `true` to disable both signals and local correlation.                                                      |
+| `OTEL_SDK_DISABLED`                                                      | `false`                        | Set to `true` to disable all signals and local correlation.                                                       |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`                                            | Unset                          | Shared collector base URL.                                                                                        |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Derived from shared URL if set | Full URL for one signal, including its path.                                                                      |
 | `OTEL_LOGS_EXPORTER`, `OTEL_TRACES_EXPORTER`                             | `otlp`                         | Set either to `none` to disable that signal.                                                                      |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`                                    | Unset                          | Full metrics URL. Enables metrics unless explicitly disabled.                                                     |
+| `OTEL_METRICS_EXPORTER`                                                  | Off unless metrics URL is set  | Set to `otlp` to use the shared URL or `none` to disable metrics even with a metrics URL.                         |
+| `OTEL_METRIC_EXPORT_INTERVAL`                                            | `60000`                        | Time between metric exports in milliseconds.                                                                      |
 | `OTEL_EXPORTER_OTLP_PROTOCOL`                                            | `http/protobuf`                | Only supported protocol.                                                                                          |
 | `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | Inherit shared protocol        | Override the protocol for one signal. Only `http/protobuf` is supported.                                          |
+| `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL`                                    | Inherits shared protocol       | Override the metrics protocol. Only `http/protobuf` is supported.                                                 |
 | `OTEL_SERVICE_NAME`                                                      | `renamarr`                     | Override the service name supplied by resource attributes.                                                        |
-| `OTEL_RESOURCE_ATTRIBUTES`                                               | Unset                          | Comma-separated resource attributes shared by logs and traces.                                                    |
+| `OTEL_RESOURCE_ATTRIBUTES`                                               | Unset                          | Comma-separated resource attributes shared by all signals.                                                        |
 | `OTEL_EXPORTER_OTLP_HEADERS`                                             | Unset                          | URL-encoded request headers. Supply sensitive values at runtime.                                                  |
 | `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_COMPRESSION`           | 10 seconds, no compression     | Export timeout in seconds and compression method.                                                                 |
 | `OTEL_EXPORTER_OTLP_CERTIFICATE`                                         | Unset                          | Path to the collector's CA certificate.                                                                           |
@@ -68,4 +72,4 @@ Export stays off until you set an endpoint. Review [which fields are exported](o
 | `RENAMARR_TRACE_EXCLUDE`                                                 | Empty                          | Comma-separated [field categories](opentelemetry/trace-exclusions.md#field-categories) to omit from traces.       |
 | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS`                                  | Empty                          | Comma-separated [instrumentation identifiers](opentelemetry/instrumentation.md#supported-identifiers) to disable. |
 
-Use `OTEL_EXPORTER_OTLP_LOGS_*` or `OTEL_EXPORTER_OTLP_TRACES_*` to override a shared transport setting for one signal. See [OpenTelemetry configuration](opentelemetry/index.md#configuration) for examples of service identity, authentication and sampling.
+Use `OTEL_EXPORTER_OTLP_LOGS_*`, `OTEL_EXPORTER_OTLP_TRACES_*` or `OTEL_EXPORTER_OTLP_METRICS_*` to override a shared setting for logs, traces or metrics. See [collector setup](opentelemetry/collector.md) for authentication and service names. To keep only a fraction of scans, [configure trace sampling](opentelemetry/traces.md#save-fewer-traces).

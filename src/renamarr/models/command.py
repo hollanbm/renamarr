@@ -1,4 +1,16 @@
 from dataclasses import dataclass
+from typing import Literal
+
+type CommandName = Literal["analysis", "file_rename", "folder_move", "folder_rescan"]
+
+
+@dataclass(slots=True)
+class CommandWait:
+    """Status attempts and failure classification for a single command wait."""
+
+    command: CommandName
+    attempts: int = 0
+    failure_reason: Literal["timeout", "unsuccessful", "lookup_failed"] | None = None
 
 
 @dataclass(frozen=True, slots=True)

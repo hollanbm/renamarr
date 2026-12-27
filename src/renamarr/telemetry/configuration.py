@@ -2,15 +2,20 @@ import logging
 import os
 from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import Thread
 from typing import Literal
 from urllib.parse import urlsplit
 
 from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.metrics import Meter, NoOpMeter
 from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+from opentelemetry.sdk.metrics.view import DropAggregation, View
 from opentelemetry.sdk.resources import OTELResourceDetector, Resource
 from opentelemetry.sdk.trace import SpanLimits, TracerProvider
 from opentelemetry.trace import NoOpTracer, Tracer
@@ -47,19 +52,20 @@ def _sdk_diagnostics() -> Generator[None]:
         sdk.propagate = previous
 
 
-def _enabled(signal: Literal["LOGS", "TRACES"]) -> bool:
+def _enabled(signal: Literal["LOGS", "TRACES", "METRICS"]) -> bool:
     """Validate the effective OTLP destination before creating any exporters."""
     exporter = f"OTEL_{signal}_EXPORTER"
-    selection = os.getenv(exporter, "").strip().lower() or "otlp"
+    selection = os.getenv(exporter, "").strip().lower()
     if selection == "none":
         return False
-    if selection != "otlp":
+    if selection and selection != "otlp":
         raise SystemExit(f"{exporter} must be otlp or none")
 
     prefix = f"OTEL_EXPORTER_OTLP_{signal}"
-    endpoint = os.getenv(f"{prefix}_ENDPOINT") or os.getenv(
-        "OTEL_EXPORTER_OTLP_ENDPOINT"
-    )
+    endpoint = os.getenv(f"{prefix}_ENDPOINT")
+    if signal == "METRICS" and not selection and not endpoint:
+        return False
+    endpoint = endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
     if not endpoint:
         return False
     protocol = (
@@ -96,6 +102,7 @@ class TelemetrySettings:
     disabled_instrumentations: frozenset[str] = frozenset()
     full_trace: bool = False
     excluded_trace_fields: frozenset[str] = frozenset()
+    metrics: bool = False
 
     @classmethod
     def from_environment(cls) -> TelemetrySettings:
@@ -110,6 +117,7 @@ class TelemetrySettings:
         return cls(
             logs=_enabled("LOGS"),
             traces=traces,
+            metrics=_enabled("METRICS"),
             full_trace=traces and detail == "full",
             excluded_trace_fields=excluded_fields(
                 os.getenv("RENAMARR_TRACE_EXCLUDE", "")
@@ -128,11 +136,35 @@ def create_resource() -> Resource:
     return Resource.create({"service.name": name})
 
 
-def _shutdown(provider: LoggerProvider | TracerProvider) -> None:
+def _meter_provider(resource: Resource) -> MeterProvider:
+    with ExitStack() as pending:
+        exporter = OTLPMetricExporter()
+        pending.callback(exporter.shutdown)
+        reader = PeriodicExportingMetricReader(exporter)
+        pending.pop_all()
+        pending.callback(reader.shutdown)
+        provider = MeterProvider(
+            resource=resource,
+            metric_readers=[reader],
+            shutdown_on_exit=False,
+            views=[
+                View(instrument_name="*", aggregation=DropAggregation()),
+                View(meter_name="renamarr"),
+            ],
+        )
+        pending.pop_all()
+        return provider
+
+
+def _shutdown(provider: LoggerProvider | TracerProvider | MeterProvider) -> None:
     """Limit shutdown time even when a batch exporter blocks during flush."""
 
     def drain() -> None:
         try:
+            if isinstance(provider, MeterProvider):
+                # The periodic reader already collects once during shutdown.
+                provider.shutdown(timeout_millis=_SHUTDOWN_SECONDS * 1000)
+                return
             try:
                 provider.force_flush(timeout_millis=_SHUTDOWN_SECONDS * 1000)
             finally:
@@ -147,17 +179,30 @@ def _shutdown(provider: LoggerProvider | TracerProvider) -> None:
         logging.getLogger("opentelemetry").warning("OTLP shutdown timed out")
 
 
+@dataclass(frozen=True, slots=True)
+class Telemetry:
+    """Application-owned instrumentation for immediate and scheduled jobs."""
+
+    tracer: Tracer = field(default_factory=NoOpTracer)
+    meter: Meter = field(default_factory=lambda: NoOpMeter("renamarr"))
+
+
 @contextmanager
-def telemetry(settings: TelemetrySettings) -> Generator[Tracer]:
+def telemetry(settings: TelemetrySettings) -> Generator[Telemetry]:
     """Own the providers and log handler for the entire application run."""
-    if not settings.logs and not settings.traces:
-        yield NoOpTracer()
+    if not (settings.logs or settings.traces or settings.metrics):
+        yield Telemetry()
         return
 
     with _sdk_diagnostics(), ExitStack() as cleanup:
         tracer: Tracer = NoOpTracer()
+        meter: Meter = NoOpMeter("renamarr")
         try:
             resource = create_resource()
+            if settings.metrics:
+                metrics = _meter_provider(resource)
+                cleanup.callback(_shutdown, metrics)
+                meter = metrics.get_meter("renamarr")
             if settings.traces:
                 limits = SpanLimits()
                 traces = TracerProvider(
@@ -190,4 +235,4 @@ def telemetry(settings: TelemetrySettings) -> Generator[Tracer]:
             raise SystemExit(
                 "Unable to initialize OTLP. Check the OpenTelemetry settings."
             ) from None
-        yield tracer
+        yield Telemetry(tracer, meter)
