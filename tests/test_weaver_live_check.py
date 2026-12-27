@@ -109,18 +109,21 @@ def test_control_requires_a_dry_run_field() -> None:
 
 
 @pytest.mark.parametrize(
-    "report",
+    ("report", "expected"),
     [
-        _report(matched=0),
-        _report(("required_attribute_not_present", "renamarr.service")),
+        (_report(matched=0), r"renamarr\.scan"),
+        (
+            _report(("required_attribute_not_present", "renamarr.service")),
+            "required_attribute_not_present",
+        ),
     ],
 )
 def test_missing_matches_or_required_exclusion_fields_fail(
-    report: bytes, mocker: MockerFixture
+    report: bytes, expected: str, mocker: MockerFixture
 ) -> None:
     mocker.patch("pytest.main", return_value=0)
     mocker.patch.object(live, "_replay", side_effect=[_report(), report])
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=expected):
         live._main()
 
 
