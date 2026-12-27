@@ -41,6 +41,8 @@ A trace follows one scan. Each span measures an operation within that scan, and 
 | Turn off item spans, command wait spans or HTTP instrumentation | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` | [Instrumentation](instrumentation.md)   |
 | Hide fields such as titles or paths while keeping timings       | `RENAMARR_TRACE_EXCLUDE`                | [Trace exclusions](trace-exclusions.md) |
 
+See the [telemetry reference](reference.md) for span names, log attributes, field types and allowed values.
+
 ## Configuration
 
 A shared endpoint enables both signals. A signal-specific endpoint overrides the shared URL for that signal and must include the full path. Without a shared endpoint, only signals with their own endpoint are eligible. Setting an exporter to `none` takes precedence over either URL.

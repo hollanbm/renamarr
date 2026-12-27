@@ -43,6 +43,22 @@ description = "Validate Renamarr's OpenTelemetry conventions"
 # The upstream 1.46.0 registry still declares signal-level requirement levels removed in Weaver 0.30.
 run = "weaver registry check --registry otel/semantic-conventions --v2 --max-dependency-warnings 1"
 
+[tasks.telemetry-generate]
+description = "Generate the OpenTelemetry reference"
+run = '''
+weaver registry generate --registry otel/semantic-conventions --v2 --max-dependency-warnings 1 \
+  --templates otel/templates markdown "${TELEMETRY_DOCS_DIR:-docs/configuration/opentelemetry}"
+'''
+
+[tasks.telemetry-docs-check]
+description = "Check that the committed OpenTelemetry reference is current"
+run = '''
+output=$(mktemp -d)
+trap 'rm -rf "$output"' EXIT
+TELEMETRY_DOCS_DIR="$output" mise run telemetry-generate
+diff -u docs/configuration/opentelemetry/reference.md "$output/reference.md"
+'''
+
 [tasks.audit]
 description = "Audit locked Python dependencies"
 # Only docs screenshot tests use Pillow, and they never call ImageMath. Remove after upgrading Pillow to a fixed release.
