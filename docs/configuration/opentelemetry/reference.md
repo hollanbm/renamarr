@@ -101,6 +101,116 @@ Each record carries a message body without an event name. Fields depend on the a
 - **When the record reports media analysis results or summarizes a completed scan, including a dry run.** `renamarr.analysis.failed`, `renamarr.analysis.planned`, `renamarr.analysis.skipped`, `renamarr.analysis.success`, `renamarr.items_found`
 - **When the record summarizes a completed scan, including a dry run.** `renamarr.failure_count`, `renamarr.file_renames.failed`, `renamarr.file_renames.planned`, `renamarr.file_renames.skipped`, `renamarr.file_renames.success`, `renamarr.folder_renames.failed`, `renamarr.folder_renames.planned`, `renamarr.folder_renames.skipped`, `renamarr.folder_renames.success`
 
+## Workflow metrics
+
+**Renamarr does not export metrics.** These definitions specify how to measure work in Sonarr and Radarr. All durations use a monotonic clock and seconds (`s`). Counters accumulate across scans.
+
+### One series with eight pending files
+
+Each scan discovers one series. A dry run proposes eight file changes. A live run can verify the series only after the rename command completes. If even one file still needs renaming, the series fails verification and contributes no verified files.
+
+| File rename measurement | Dry run | Verified | Incomplete |
+| ----------------------- | ------: | -------: | ---------: |
+| Planned files           |       8 |        0 |          0 |
+| Successful series       |       0 |        1 |          0 |
+| Failed series           |       0 |        0 |          1 |
+| Verified files          |       0 |        8 |          0 |
+
+Zero means the scan adds nothing to that counter. A failed file phase also skips folder work for the whole library.
+
+### Cardinality budget
+
+Only the attributes listed for each metric are allowed. Use the configured instance name with credential redaction and the service (`sonarr` or `radarr`). Choose stable, distinct, non-sensitive names within each service. Renaming an instance creates new series. Never include media titles, paths, IDs, URLs, error messages or other request details.
+
+Allow up to **89 attribute combinations per distinct service and instance pair** across both run modes. Two Sonarr instances and one Radarr instance give an upper bound of 267. This estimate includes combinations that some workflows never produce.
+
+- **37 counter combinations** cover scans (2 modes × 2 outcomes), discovery (2 modes), rename items (2 modes × 2 phases × 3 outcomes), three file and folder counters (1 each) and polls (4 commands × 4 results).
+- **52 histogram combinations** cover scans (2 modes × 2 outcomes), phases (2 modes × 4 phases × 4 outcomes) and command waits (4 commands × 4 results). Each command can succeed or fail for one of three reasons.
+
+For classic Prometheus histograms with `B` buckets including `+Inf`, budget up to `37 + 52 × (B + 2)` time series per pair. The extra two series hold the sum and count. Resource attributes, additional replicas and backend-specific series can increase this estimate.
+
+### renamarr.command.polls
+
+**Counter** (`{poll}`) Command status lookups attempted.
+
+Add the attempt count once at wait exit with the same command, outcome and failure reason as the wait duration. Include the first lookup and any failed lookup. Dry runs and operations without a wait add nothing.
+
+- **Required** `renamarr.command`, `renamarr.instance`, `renamarr.outcome`, `renamarr.service`
+- **Only on failed waits** `renamarr.failure_reason`
+
+### renamarr.command.wait.duration
+
+**Histogram** (`s`) Elapsed time waiting for one Arr command.
+
+Record once from wait entry to exit, including status requests and sleeps. Use `success` on successful completion or `failed` with `timeout`, `unsuccessful` or `lookup_failed`. The observation count gives the number of waits. Dry runs, submission failures and moves without a command ID start no wait.
+
+- **Required** `renamarr.command`, `renamarr.instance`, `renamarr.outcome`, `renamarr.service`
+- **Only on failed waits** `renamarr.failure_reason`
+
+### renamarr.media.discovered
+
+**Counter** (`{item}`) Movies or series observed across scans.
+
+Add the library size once on successful discovery in either mode, even if later work fails. Empty or failed discovery adds nothing. Each scan counts its own observations.
+
+- **Required** `renamarr.dry_run`, `renamarr.instance`, `renamarr.service`
+
+### renamarr.phase.duration
+
+**Histogram** (`s`) Elapsed time in one scan phase.
+
+Record once on exit from each entered phase, including skipped phases. Omit phases never reached after an early return. Use `failed` for exceptions, empty discovery or any failed work. Otherwise use `planned` for dry-run proposals, `success` for successful work or discovery, and `skipped` for disabled or unnecessary work. Dry runs skip analysis.
+
+- **Required** `renamarr.dry_run`, `renamarr.instance`, `renamarr.outcome`, `renamarr.phase`, `renamarr.service`
+
+### renamarr.rename.files.planned
+
+**Counter** (`{file}`) Individual file changes proposed by dry runs.
+
+Add the file phase's planned total when its summary is available. Count every preview entry, including proposals retained when another preview fails. Live runs and skipped work add nothing.
+
+- **Required** `renamarr.instance`, `renamarr.service`
+
+### renamarr.rename.files.verified
+
+**Counter** (`{file}`) Files covered by successful live verification.
+
+When a post-command preview finds no pending changes for an item, add the number of distinct file IDs in its original candidate once. This measures candidate coverage. Renamarr cannot prove each filesystem change. Failed or incomplete verification, skipped work and dry runs add nothing.
+
+- **Required** `renamarr.instance`, `renamarr.service`
+
+### renamarr.rename.folders.planned
+
+**Counter** (`{folder}`) Individual folder changes proposed by dry runs.
+
+Add the folder phase's planned total when its summary is available. Keep proposals from successful previews even if others fail. Live runs and skipped work add nothing.
+
+- **Required** `renamarr.instance`, `renamarr.service`
+
+### renamarr.rename.items
+
+**Counter** (`{item}`) Movies or series processed in each rename phase.
+
+At the end of `file_renames` and `folder_renames`, add each nonzero summary count for `success`, `failed` and `skipped` separately. Count each affected item in a failed batch and preserve individual verification results. File success requires verification. Folder success requires completion of the move and rescan workflow. Disabled folders or file failures skip all discovered folders. Dry runs count only skips and preview failures here. Omit phases without a summary.
+
+- **Required** `renamarr.dry_run`, `renamarr.instance`, `renamarr.outcome`, `renamarr.phase`, `renamarr.service`
+
+### renamarr.scan.count
+
+**Counter** (`{scan}`) Initial and scheduled instance runs.
+
+Add one when the job ends, including dry runs and early returns. Use `success` for a successful scan result and `failed` for an empty library, recorded failures or an unexpected exception, including adapter setup or cleanup errors.
+
+- **Required** `renamarr.dry_run`, `renamarr.instance`, `renamarr.outcome`, `renamarr.service`
+
+### renamarr.scan.duration
+
+**Histogram** (`s`) Elapsed time for one instance run.
+
+Measure from adapter setup through cleanup. Record once alongside the scan count with the same mode and outcome, including failed and interrupted runs that unwind.
+
+- **Required** `renamarr.dry_run`, `renamarr.instance`, `renamarr.outcome`, `renamarr.service`
+
 ## Attribute definitions
 
 Enum lists show the values defined in the registry. OpenTelemetry conventions can also allow other values, such as HTTP status codes for `error.type`.

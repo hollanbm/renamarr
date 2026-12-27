@@ -35,6 +35,44 @@ Use the span names below to find a scan or operation in your trace viewer. See [
 {{ requirements(log.attributes) }}
 {%- endfor %}
 
+## Workflow metrics
+
+**Renamarr does not export metrics.** These definitions specify how to measure work in Sonarr and Radarr. All durations use a monotonic clock and seconds (`s`). Counters accumulate across scans.
+
+### One series with eight pending files
+
+Each scan discovers one series. A dry run proposes eight file changes. A live run can verify the series only after the rename command completes. If even one file still needs renaming, the series fails verification and contributes no verified files.
+
+| File rename measurement | Dry run | Verified | Incomplete |
+| ----------------------- | ------: | -------: | ---------: |
+| Planned files           |       8 |        0 |          0 |
+| Successful series       |       0 |        1 |          0 |
+| Failed series           |       0 |        0 |          1 |
+| Verified files          |       0 |        8 |          0 |
+
+Zero means the scan adds nothing to that counter. A failed file phase also skips folder work for the whole library.
+
+### Cardinality budget
+
+Only the attributes listed for each metric are allowed. Use the configured instance name with credential redaction and the service (`sonarr` or `radarr`). Choose stable, distinct, non-sensitive names within each service. Renaming an instance creates new series. Never include media titles, paths, IDs, URLs, error messages or other request details.
+
+Allow up to **89 attribute combinations per distinct service and instance pair** across both run modes. Two Sonarr instances and one Radarr instance give an upper bound of 267. This estimate includes combinations that some workflows never produce.
+
+- **37 counter combinations** cover scans (2 modes × 2 outcomes), discovery (2 modes), rename items (2 modes × 2 phases × 3 outcomes), three file and folder counters (1 each) and polls (4 commands × 4 results).
+- **52 histogram combinations** cover scans (2 modes × 2 outcomes), phases (2 modes × 4 phases × 4 outcomes) and command waits (4 commands × 4 results). Each command can succeed or fail for one of three reasons.
+
+For classic Prometheus histograms with `B` buckets including `+Inf`, budget up to `37 + 52 × (B + 2)` time series per pair. The extra two series hold the sum and count. Resource attributes, additional replicas and backend-specific series can increase this estimate.
+{% for metric in ctx.metrics %}
+
+### {{ metric.name }}
+
+**{{ metric.instrument | capitalize }}** (`{{ metric.unit }}`) {{ metric.brief }}
+
+{{ metric.note }}
+
+{{ requirements(metric.attributes) }}
+{%- endfor %}
+
 ## Attribute definitions
 
 Enum lists show the values defined in the registry. OpenTelemetry conventions can also allow other values, such as HTTP status codes for `error.type`.
