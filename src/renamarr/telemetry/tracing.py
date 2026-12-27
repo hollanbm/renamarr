@@ -6,6 +6,7 @@ from typing import Literal
 
 from opentelemetry.trace import Span, StatusCode, Tracer
 
+from renamarr.models.command import CommandName, CommandWait
 from renamarr.models.media import FileRenameBatch, FolderRenameBatch, MediaItem
 from renamarr.models.scan import ScanPhase, ScanResult, WorkSummary
 from renamarr.telemetry.fields import TraceValues, operation_attributes, redact
@@ -123,7 +124,9 @@ def batch_context(batch: FileRenameBatch | FolderRenameBatch) -> Generator[None]
 
 
 @contextmanager
-def command_span(tracer: Tracer, command: str, command_id: int) -> Generator[Span]:
+def command_span(
+    tracer: Tracer, command: CommandName, command_id: int, metrics: ScanMetrics
+) -> Generator[CommandWait]:
     """Identify a command and its batch on both the wait and its HTTP polls."""
     fields: TraceValues = {
         **(operation_attributes.get() or {}),
@@ -134,7 +137,19 @@ def command_span(tracer: Tracer, command: str, command_id: int) -> Generator[Spa
         operation_attributes.set(fields),
         operation_span(tracer, "renamarr.command.wait", fields) as span,
     ):
-        yield span
+        wait = CommandWait(command)
+        started_at = perf_counter()
+        completed = False
+        try:
+            yield wait
+            completed = True
+            set_outcome(span, "success")
+        finally:
+            if completed or wait.failure_reason:
+                metrics.record_wait(wait, perf_counter() - started_at)
+            if wait.failure_reason:
+                span.set_attribute("renamarr.failure_reason", wait.failure_reason)
+            span.set_attribute("renamarr.poll_attempts", wait.attempts)
 
 
 @contextmanager

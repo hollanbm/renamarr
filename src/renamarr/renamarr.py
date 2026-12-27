@@ -3,14 +3,14 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from enum import StrEnum
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Literal, NoReturn
+from typing import NoReturn
 
-from opentelemetry.trace import NoOpTracer, Span, Tracer
+from opentelemetry.trace import NoOpTracer, Tracer
 from structlog.contextvars import bound_contextvars
 from structlog.stdlib import get_logger
 
 from renamarr.exceptions import ArrOperationError
-from renamarr.models.command import CommandPollingSettings
+from renamarr.models.command import CommandName, CommandPollingSettings, CommandWait
 from renamarr.models.media import FileRenameCandidate, FolderRenameBatch, MediaItem
 from renamarr.models.scan import ScanFailure, ScanPhase, ScanResult, WorkSummary
 from renamarr.protocols import ArrAdapter
@@ -382,26 +382,26 @@ class Renamarr:
     def _wait_for_command(
         self,
         command_id: int,
-        command: Literal["analysis", "file_rename", "folder_move", "folder_rescan"],
+        command: CommandName,
         description: str,
     ) -> None:
-        with command_span(self._polling_tracer, command, command_id) as span:
+        with command_span(
+            self._polling_tracer, command, command_id, self._metrics
+        ) as wait:
             started_at = time.monotonic()
-            attempts = 0
             while True:
-                attempts += 1
-                span.set_attribute("renamarr.poll_attempts", attempts)
+                wait.attempts += 1
                 try:
                     status = self.adapter.get_command_status(command_id)
                 except Exception:
-                    span.set_attribute("renamarr.failure_reason", "lookup_failed")
+                    wait.failure_reason = "lookup_failed"
                     raise
                 if status.completed:
                     break
 
                 elapsed_seconds = time.monotonic() - started_at
                 if self._deadline_exceeded(elapsed_seconds, inclusive=True):
-                    self._raise_timeout(command_id, description, span)
+                    self._raise_timeout(command_id, description, wait)
                 time.sleep(
                     min(
                         self.command_polling.check_interval_seconds,
@@ -411,23 +411,24 @@ class Renamarr:
                 if self._deadline_exceeded(
                     time.monotonic() - started_at, inclusive=False
                 ):
-                    self._raise_timeout(command_id, description, span)
+                    self._raise_timeout(command_id, description, wait)
 
             if not status.successful:
-                span.set_attribute("renamarr.failure_reason", "unsuccessful")
+                wait.failure_reason = "unsuccessful"
                 normalized_description = description[:1].upper() + description[1:]
                 raise ArrOperationError(
                     f"{normalized_description} command {command_id} completed unsuccessfully"
                 )
-            set_outcome(span, "success")
 
     def _deadline_exceeded(self, elapsed_seconds: float, *, inclusive: bool) -> bool:
         if inclusive:
             return elapsed_seconds >= self.command_polling.timeout_seconds
         return elapsed_seconds > self.command_polling.timeout_seconds
 
-    def _raise_timeout(self, command_id: int, description: str, span: Span) -> NoReturn:
-        span.set_attribute("renamarr.failure_reason", "timeout")
+    def _raise_timeout(
+        self, command_id: int, description: str, wait: CommandWait
+    ) -> NoReturn:
+        wait.failure_reason = "timeout"
         raise ArrOperationError(
             f"Timed out waiting for {description} command {command_id} "
             f"after {self.command_polling.timeout_seconds} seconds"

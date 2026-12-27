@@ -1,5 +1,6 @@
 from opentelemetry.metrics import Meter, NoOpMeter
 
+from renamarr.models.command import CommandWait
 from renamarr.models.scan import ScanPhase, WorkSummary
 from renamarr.telemetry.fields import redact
 
@@ -28,6 +29,10 @@ class WorkflowMetrics:
         self.verified_files = meter.create_counter(
             "renamarr.rename.files.verified", unit="{file}"
         )
+        self.wait_duration = meter.create_histogram(
+            "renamarr.command.wait.duration", unit="s"
+        )
+        self.polls = meter.create_counter("renamarr.command.polls", unit="{poll}")
 
 
 class ScanMetrics:
@@ -97,6 +102,18 @@ class ScanMetrics:
     def record_verified_files(self, file_ids: tuple[int, ...]) -> None:
         """Count distinct original candidates after successful verification."""
         self._instruments.verified_files.add(len(set(file_ids)), self._identity)
+
+    def record_wait(self, wait: CommandWait, seconds: float) -> None:
+        """Record elapsed time and all attempted polls under the same outcome."""
+        attributes = {
+            **self._identity,
+            "renamarr.command": wait.command,
+            "renamarr.outcome": "failed" if wait.failure_reason else "success",
+        }
+        if wait.failure_reason:
+            attributes["renamarr.failure_reason"] = wait.failure_reason
+        self._instruments.wait_duration.record(seconds, attributes)
+        self._instruments.polls.add(wait.attempts, attributes)
 
 
 NOOP_METRICS = ScanMetrics(WorkflowMetrics(NoOpMeter("renamarr")), "", "", False)
