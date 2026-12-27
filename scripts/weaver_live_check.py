@@ -10,6 +10,7 @@ from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NotRequired, TypedDict
 
 import pytest
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
@@ -17,6 +18,87 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
 )
 
 type Batches = list[tuple[str, bytes]]
+
+
+class Measurement(TypedDict):
+    """One synthetic metric observation before OTLP aggregation."""
+
+    name: str
+    unit: str
+    value: float
+    attributes: dict[str, str | bool | int]
+    instrument: NotRequired[str]
+    service: NotRequired[str]
+
+
+def _sample(row: Measurement) -> dict[str, object]:
+    instrument = row.get(
+        "instrument", "histogram" if row["name"].endswith(".duration") else "counter"
+    )
+    fields = {
+        "service": row.get("service", "sonarr"),
+        "instance": "example",
+        **row["attributes"],
+    }
+    point = (
+        {"count": 1, "sum": row["value"], "bucket_counts": [1]}
+        if instrument == "histogram"
+        else {"value": row["value"]}
+    )
+    return {
+        "metric": {
+            "name": "renamarr." + row["name"],
+            "unit": row["unit"],
+            "instrument": instrument,
+            "data_points": [
+                {
+                    **point,
+                    "attributes": [
+                        {"name": "renamarr." + key, "value": value}
+                        for key, value in fields.items()
+                    ],
+                }
+            ],
+        }
+    }
+
+
+def _check_metrics() -> None:
+    examples: dict[str, dict[str, list[Measurement]]] = json.loads(
+        Path("otel/metric-examples.json").read_text()
+    )
+    for kind, cases in examples.items():
+        samples = [_sample(row) for case in cases.values() for row in case]
+        report = subprocess.check_output(
+            [
+                "weaver",
+                "registry",
+                "live-check",
+                "--registry",
+                "otel/semantic-conventions",
+                "--v2",
+                "--max-dependency-warnings",
+                "1",
+                "--input-source",
+                "stdin",
+                "--format",
+                "jsonl",
+                "--fail-on",
+                "none",
+            ],
+            input=json.dumps(samples).encode(),
+        )
+        stats = json.loads(report.splitlines()[-1])
+        findings = stats["advice_type_counts"]
+        if kind == "positive":
+            metrics = stats["seen_registry_metrics"]
+            assert metrics and all(metrics.values()), metrics
+            assert set(findings) <= {
+                "not_stable",
+                "conditionally_required_attribute_not_present",
+            }, findings
+        else:
+            assert all(findings.get(reason) == 1 for reason in cases), findings
 
 
 class Captures:
@@ -29,7 +111,7 @@ class Captures:
     @pytest.hookimpl(trylast=True)
     def pytest_runtest_call(self, item: pytest.Function) -> None:
         """Read the receiver after the test and before its environment is restored."""
-        receiver = item.funcargs["receiver"]
+        receiver = item.funcargs.get("receiver", {})
         assert isinstance(receiver, dict)
         batches = (
             self.excluded if os.getenv("RENAMARR_TRACE_EXCLUDE") else self.standard
@@ -144,6 +226,7 @@ def _summary(findings: Findings) -> str:
         "",
         "All synthetic spans and logs matched. No required fields were missing with exclusions.",
         "Negative control detected `type_mismatch` on `renamarr.dry_run`.",
+        "Workflow metric examples matched the registry and the negative controls produced the expected findings.",
         "",
         "Conformance findings are advisory.",
         "Renamarr uses scalar `content_type` headers where OpenTelemetry uses `content-type` arrays.",
@@ -181,7 +264,13 @@ def _summary(findings: Findings) -> str:
 def _main() -> None:
     captures = Captures()
     result = pytest.main(
-        ["--no-cov", "-q", "tests/telemetry/test_otlp_delivery.py"], plugins=[captures]
+        [
+            "--no-cov",
+            "-q",
+            "tests/telemetry/test_otlp_delivery.py",
+            "tests/telemetry/test_metric_examples.py",
+        ],
+        plugins=[captures],
     )
     if result:
         raise SystemExit(result)
@@ -192,6 +281,7 @@ def _main() -> None:
     ), excluded
     control = _assess(_mismatch(captures.standard), control=True)
     assert control["type_mismatch", "renamarr.dry_run"] == 1, control
+    _check_metrics()
     summary = _summary(standard + excluded)
     print(summary)
     if output := os.getenv("GITHUB_STEP_SUMMARY"):
