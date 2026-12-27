@@ -10,7 +10,7 @@ from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 import pytest
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
@@ -18,6 +18,8 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
 )
 
 type Batches = list[tuple[str, bytes]]
+
+_METRIC_NOTICES = {"not_stable", "conditionally_required_attribute_not_present"}
 
 
 class Measurement(TypedDict):
@@ -93,10 +95,7 @@ def _check_metrics() -> None:
         if kind == "positive":
             metrics = stats["seen_registry_metrics"]
             assert metrics and all(metrics.values()), metrics
-            assert set(findings) <= {
-                "not_stable",
-                "conditionally_required_attribute_not_present",
-            }, findings
+            assert set(findings) <= _METRIC_NOTICES, findings
         else:
             assert all(findings.get(reason) == 1 for reason in cases), findings
 
@@ -107,6 +106,7 @@ class Captures:
     def __init__(self) -> None:
         self.standard: Batches = []
         self.excluded: Batches = []
+        self.metrics: Batches = []
 
     @pytest.hookimpl(trylast=True)
     def pytest_runtest_call(self, item: pytest.Function) -> None:
@@ -118,6 +118,9 @@ class Captures:
         )
         for route in ("/v1/traces", "/v1/logs"):
             batches.extend((route, body) for body in receiver.get(route, []))
+        self.metrics.extend(
+            ("/v1/metrics", body) for body in receiver.get("/v1/metrics", [])
+        )
 
 
 def _request(port: int, path: str, body: bytes | None = None) -> bytes:
@@ -192,23 +195,37 @@ def _mismatch(batches: Batches) -> Batches:
 type Findings = Counter[tuple[str, str]]
 
 
-def _assess(batches: Batches, *, control: bool = False) -> Findings:
+def _assess(
+    batches: Batches, *, mode: Literal["standard", "control", "metrics"] = "standard"
+) -> Findings:
     findings: Findings = Counter()
 
     def collect(node: dict[str, object]) -> dict[str, object]:
-        if node.get("type") == "PolicyFinding":
-            context = node["context"]
-            key = context.get("attribute_key") if isinstance(context, dict) else None
-            findings[str(node["id"]), str(key or node["signal_type"])] += 1
+        if node.get("type") != "PolicyFinding":
+            return node
+        finding = str(node["id"])
+        if mode == "metrics" and finding not in _METRIC_NOTICES:
+            assert (
+                node["signal_type"] == "resource" and finding == "missing_attribute"
+            ), node
+        context = node["context"]
+        key = context.get("attribute_key") if isinstance(context, dict) else None
+        findings[finding, str(key or node["signal_type"])] += 1
         return node
 
     stats = json.loads(_replay(batches), object_hook=collect)["statistics"]
     totals = stats["total_entities_by_type"]
+    if mode == "metrics":
+        metrics = stats["seen_registry_metrics"]
+        assert all(metrics.values()), metrics
+        assert sum(metrics.values()) == totals.get("metric", 0) > 0, metrics
+        return findings
+
     matchers = stats["matchers"]
     assert all(not item["errors"] for item in matchers), matchers
     matches = {item["id"]: item["matched"] for item in matchers}
     assert matches["renamarr.log"] == totals["log"] > 0
-    if not control:
+    if mode != "control":
         spans = stats["seen_registry_spans"]
         assert all(spans.values()), spans
         assert sum(spans.values()) == totals["span"] > 0, spans
@@ -216,19 +233,16 @@ def _assess(batches: Batches, *, control: bool = False) -> Findings:
 
 
 def _summary(findings: Findings) -> str:
-    notices = {
-        "not_stable",
-        "opt_in_attribute_not_present",
-        "conditionally_required_attribute_not_present",
-    }
+    notices = _METRIC_NOTICES | {"opt_in_attribute_not_present"}
     lines = [
         "## Weaver live-check",
         "",
         "All synthetic spans and logs matched. No required fields were missing with exclusions.",
         "Negative control detected `type_mismatch` on `renamarr.dry_run`.",
-        "Workflow metric examples matched the registry and the negative controls produced the expected findings.",
+        "OTLP exports covered every workflow metric in the registry.",
+        "Metric examples matched the registry and the negative controls produced the expected findings.",
         "",
-        "Conformance findings are advisory.",
+        "Unexpected workflow metric findings fail the check. Other findings are advisory.",
         "Renamarr uses scalar `content_type` headers where OpenTelemetry uses `content-type` arrays.",
         "",
         "| Category | Finding | Field | Count |",
@@ -279,10 +293,11 @@ def _main() -> None:
     assert not any(
         finding == "required_attribute_not_present" for finding, _ in excluded
     ), excluded
-    control = _assess(_mismatch(captures.standard), control=True)
+    control = _assess(_mismatch(captures.standard), mode="control")
     assert control["type_mismatch", "renamarr.dry_run"] == 1, control
+    metrics = _assess(captures.metrics, mode="metrics")
     _check_metrics()
-    summary = _summary(standard + excluded)
+    summary = _summary(standard + excluded + metrics)
     print(summary)
     if output := os.getenv("GITHUB_STEP_SUMMARY"):
         with Path(output).open("a") as stream:

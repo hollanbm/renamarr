@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import StringIO
-from threading import Thread
+from threading import Event, Thread
 from uuid import uuid4
 
 import pytest
@@ -12,8 +12,16 @@ import schedule
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
     ExportLogsServiceRequest,
 )
+from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
+    ExportMetricsServiceRequest,
+)
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
+)
+from opentelemetry.proto.metrics.v1.metrics_pb2 import (
+    AGGREGATION_TEMPORALITY_CUMULATIVE,
+    HistogramDataPoint,
+    ResourceMetrics,
 )
 from pyconfigparser import ConfigFileNotFoundError, configparser
 from pytest_mock import MockerFixture
@@ -32,7 +40,14 @@ from renamarr.telemetry.http import arr_destination
 
 
 @pytest.fixture
-def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
+def metric_received() -> Event:
+    return Event()
+
+
+@pytest.fixture
+def receiver(
+    mocker: MockerFixture, metric_received: Event
+) -> Iterator[dict[str, list[bytes]]]:
     requests: dict[str, list[bytes]] = {}
     moves: list[dict[str, object]] = []
 
@@ -50,20 +65,27 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
             }.get(
                 route, [{"id": 91824, "title": "Sample Title", "path": "/media/sample"}]
             )
-            if route == "rename" and self.path.startswith("/preview/"):
+            if (
+                route == "rename"
+                and self.path.startswith("/preview/")
+                and self.path not in requests
+            ):
                 self.respond(
                     [
                         {
-                            "episodeFileId": 10,
+                            "episodeFileId": file_id,
                             "seasonNumber": 1,
-                            "episodeNumbers": [1],
-                            "movieFileId": 10,
+                            "episodeNumbers": [file_id],
+                            "movieFileId": file_id,
                             "existingPath": "/private/old.mkv",
                             "newPath": "/private/new.mkv",
                         }
+                        for file_id in range(1, 9)
                     ]
                 )
-            elif route == "rename" and self.path.startswith("/private/sonarr"):
+            elif (route == "731" and self.path.startswith("/preview/failed/")) or (
+                route == "rename" and self.path.startswith("/private/sonarr")
+            ):
                 self.respond({"message": "private error"}, 400)
             else:
                 self.respond(payload)
@@ -111,6 +133,8 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
             assert "Content-Encoding" not in self.headers
             assert self.headers["X-Test"] == "loopback"
             requests.setdefault(self.path, []).append(body)
+            if self.path in {"/v1/metrics", "/reject"}:
+                metric_received.set()
             self.send_response(400 if self.path == "/reject" else 200)
             self.send_header("Content-Type", "application/x-protobuf")
             self.send_header("Content-Length", "0")
@@ -141,6 +165,48 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
             server.shutdown()
             worker.join()
             schedule.clear()
+
+
+type _Measurements = dict[tuple[str, str], list[tuple[int, dict[str, str | bool]]]]
+
+
+def _measurements(
+    resource: ResourceMetrics, service: ArrService, instance: str
+) -> _Measurements:
+    [scope] = resource.scope_metrics
+    assert scope.scope.name == "renamarr"
+    values: _Measurements = {}
+    for metric in scope.metrics:
+        if metric.name.endswith(".duration"):
+            assert metric.HasField("histogram")
+            data = metric.histogram
+        else:
+            assert metric.sum.is_monotonic
+            data = metric.sum
+        assert data.aggregation_temporality == AGGREGATION_TEMPORALITY_CUMULATIVE
+        key = metric.name, metric.unit
+        assert key not in values
+        values[key] = []
+        for point in data.data_points:
+            if isinstance(point, HistogramDataPoint):
+                assert point.sum > 0
+                assert sum(point.bucket_counts) == point.count
+                value = point.count
+            else:
+                value = point.as_int
+            fields: dict[str, str | bool] = {}
+            for attr in point.attributes:
+                assert attr.key.startswith("renamarr.")
+                name = attr.key.removeprefix("renamarr.")
+                if name == "dry_run":
+                    assert attr.value.HasField("bool_value")
+                    fields[name] = attr.value.bool_value
+                else:
+                    fields[name] = attr.value.string_value
+            assert fields.pop("service") == service.value
+            assert fields.pop("instance") == instance
+            values[key].append((value, fields))
+    return values
 
 
 @pytest.mark.parametrize("service", ArrService)
@@ -182,7 +248,9 @@ def test_dry_run_exports_only_operational_counts_and_makes_no_writes(
 ) -> None:
     stream = StringIO()
     mocker.patch("renamarr.logging_config.stdout", stream)
-    os.environ.update(RENAMARR_DRY_RUN="true", LOG_LEVEL="INFO")
+    os.environ.update(
+        RENAMARR_DRY_RUN="true", LOG_LEVEL="INFO", OTEL_METRICS_EXPORTER="otlp"
+    )
     config = configparser.get_config(
         CONFIG_SCHEMA, config_dir="tests/fixtures", file_name="disabled.yml"
     )
@@ -197,11 +265,11 @@ def test_dry_run_exports_only_operational_counts_and_makes_no_writes(
 
     Main().start()
 
-    assert len(receiver) == 6
+    assert len(receiver) == 7
     assert not any("command" in route or "editor" in route for route in receiver)
     assert "old.mkv" in stream.getvalue() and "new.mkv" in stream.getvalue()
     assert "/private" not in stream.getvalue() and "/media/" not in stream.getvalue()
-    for route in ("/v1/logs", "/v1/traces"):
+    for route in ("/v1/logs", "/v1/traces", "/v1/metrics"):
         assert all(
             b".mkv" not in body and b"/private" not in body for body in receiver[route]
         )
@@ -223,19 +291,114 @@ def test_dry_run_exports_only_operational_counts_and_makes_no_writes(
     for record in (summary, spans["renamarr.scan"]):
         attrs = {attr.key: attr.value for attr in record.attributes}
         assert attrs["renamarr.dry_run"].bool_value
-        assert attrs["renamarr.file_renames.planned"].int_value == 1
+        assert attrs["renamarr.file_renames.planned"].int_value == 8
         assert attrs["renamarr.folder_renames.planned"].int_value == 1
         assert attrs["renamarr.file_renames.success"].int_value == 0
     for phase in ("renamarr.file_renames", "renamarr.folder_renames"):
         attrs = {attr.key: attr.value for attr in spans[phase].attributes}
         assert attrs["renamarr.outcome"].string_value == "planned"
+    [body] = receiver["/v1/metrics"]
+    [metrics] = ExportMetricsServiceRequest.FromString(body).resource_metrics
+    scan = {"dry_run": True, "outcome": "success"}
+    assert _measurements(metrics, service, instance.name) == {
+        ("renamarr.scan.count", "{scan}"): [(1, scan)],
+        ("renamarr.scan.duration", "s"): [(1, scan)],
+        ("renamarr.media.discovered", "{item}"): [(1, {"dry_run": True})],
+        ("renamarr.rename.files.planned", "{file}"): [(8, {})],
+        ("renamarr.rename.folders.planned", "{folder}"): [(1, {})],
+        ("renamarr.phase.duration", "s"): [
+            (1, {"dry_run": True, "phase": "analysis", "outcome": "skipped"}),
+            (1, {"dry_run": True, "phase": "discovery", "outcome": "success"}),
+            (1, {"dry_run": True, "phase": "file_renames", "outcome": "planned"}),
+            (1, {"dry_run": True, "phase": "folder_renames", "outcome": "planned"}),
+        ],
+    }
 
 
-def test_otlp_delivery_for_initial_and_scheduled_jobs(
+@pytest.mark.parametrize("service", ArrService)
+@pytest.mark.parametrize("outcome", ["success", "failed"])
+def test_live_metrics_without_sampled_spans(
     receiver: dict[str, list[bytes]],
+    service: ArrService,
+    outcome: str,
     mocker: MockerFixture,
     restore_default_logger: None,
 ) -> None:
+    url = os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"]
+    if service is ArrService.SONARR:
+        del os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"]
+        os.environ["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = url + "/v1/metrics"
+    else:
+        os.environ.update(
+            OTEL_METRICS_EXPORTER="otlp",
+            OTEL_TRACES_SAMPLER="always_off",
+            OTEL_PYTHON_DISABLED_INSTRUMENTATIONS="renamarr_polling",
+        )
+    config = configparser.get_config(
+        CONFIG_SCHEMA, config_dir="tests/fixtures", file_name="disabled.yml"
+    )
+    instance = getattr(config, service.value)[0]
+    instance.api_key = uuid4().hex
+    instance.name = f"library-{instance.api_key}"
+    instance.url = f"{url}/preview/{outcome}"
+    instance.renamarr.enabled = True
+    instance.renamarr.schedule.enabled = False
+    instance.renamarr.analyze_files = False
+    instance.renamarr.rename_folders = False
+    instance.renamarr.log_to_file = False
+    mocker.patch("main.configparser.get_config", return_value=config)
+
+    Main().start()
+
+    assert "/v1/traces" not in receiver
+    assert ("/v1/logs" in receiver) == (service is ArrService.RADARR)
+    [body] = receiver["/v1/metrics"]
+    assert instance.api_key.encode() not in body
+    assert b"Sample Title" not in body and b"private" not in body
+    [metrics] = ExportMetricsServiceRequest.FromString(body).resource_metrics
+    scan = {"dry_run": False, "outcome": outcome}
+    command = {"command": "file_rename", "outcome": outcome}
+    if outcome == "failed":
+        command["failure_reason"] = "lookup_failed"
+    renames = [
+        (1, {"dry_run": False, "phase": "file_renames", "outcome": outcome}),
+        (1, {"dry_run": False, "phase": "folder_renames", "outcome": "skipped"}),
+    ]
+    expected: _Measurements = {
+        ("renamarr.scan.count", "{scan}"): [(1, scan)],
+        ("renamarr.scan.duration", "s"): [(1, scan)],
+        ("renamarr.media.discovered", "{item}"): [(1, {"dry_run": False})],
+        ("renamarr.rename.items", "{item}"): renames,
+        ("renamarr.command.wait.duration", "s"): [(1, command)],
+        ("renamarr.command.polls", "{poll}"): [(1, command)],
+        ("renamarr.phase.duration", "s"): [
+            (1, {"dry_run": False, "phase": "analysis", "outcome": "skipped"}),
+            (1, {"dry_run": False, "phase": "discovery", "outcome": "success"}),
+            *renames,
+        ],
+    }
+    if outcome == "success":
+        expected["renamarr.rename.files.verified", "{file}"] = [(8, {})]
+    assert _measurements(metrics, service, "library-[REDACTED]") == expected
+
+
+@pytest.mark.parametrize("metric_route", [None, "/v1/metrics", "/reject"])
+def test_otlp_delivery_for_initial_and_scheduled_jobs(
+    receiver: dict[str, list[bytes]],
+    metric_received: Event,
+    metric_route: str | None,
+    mocker: MockerFixture,
+    restore_default_logger: None,
+) -> None:
+    if metric_route:
+        os.environ.update(
+            OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=os.environ[
+                "OTEL_EXPORTER_OTLP_ENDPOINT"
+            ]
+            + metric_route,
+            OTEL_METRIC_EXPORT_INTERVAL="25",
+            OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED="true",
+        )
     stream = StringIO()
     mocker.patch("renamarr.logging_config.stdout", stream)
     config = configparser.get_config(
@@ -257,13 +420,19 @@ def test_otlp_delivery_for_initial_and_scheduled_jobs(
         ArrOperationError("private detail"),
     ]
     mocker.patch("main.create_arr_adapter", return_value=adapter)
-    mocker.patch.object(
-        Main, "_run_scheduler_forever", side_effect=lambda: schedule.get_jobs()[0].run()
-    )
+
+    def run_scheduled_job() -> None:
+        if metric_route:
+            assert metric_received.wait(timeout=5)
+        schedule.get_jobs()[0].run()
+
+    mocker.patch.object(Main, "_run_scheduler_forever", side_effect=run_scheduled_job)
 
     Main().start()
 
-    assert set(receiver) == {"/v1/logs", "/v1/traces"}
+    assert set(receiver) == {"/v1/logs", "/v1/traces"} | (
+        {metric_route} if metric_route else set()
+    )
     assert (
         "private title" in stream.getvalue() and "private detail" in stream.getvalue()
     )
@@ -281,6 +450,23 @@ def test_otlp_delivery_for_initial_and_scheduled_jobs(
         for entry in ExportTraceServiceRequest.FromString(body).resource_spans
     ]
     assert logs[0].resource == traces[0].resource
+    if metric_route:
+        snapshots = receiver[metric_route]
+        assert len(snapshots) >= 2
+        [metrics] = ExportMetricsServiceRequest.FromString(
+            snapshots[-1]
+        ).resource_metrics
+        assert metrics.resource == logs[0].resource
+        values = _measurements(metrics, ArrService.RADARR, config.radarr[0].name)
+        assert values["renamarr.media.discovered", "{item}"] == [
+            (2, {"dry_run": False})
+        ]
+        scans = [
+            (1, {"dry_run": False, "outcome": "success"}),
+            (1, {"dry_run": False, "outcome": "failed"}),
+        ]
+        assert values["renamarr.scan.count", "{scan}"] == scans
+        assert values["renamarr.scan.duration", "s"] == scans
     attrs = {attr.key: attr.value.string_value for attr in logs[0].resource.attributes}
     assert attrs["service.name"] == "synthetic"
     assert attrs["service.namespace"] == "media"
