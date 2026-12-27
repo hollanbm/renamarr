@@ -1,0 +1,18 @@
+whitespace_control:
+  trim_blocks: true
+  lstrip_blocks: true
+  keep_trailing_newline: true
+
+templates:
+  - template: reference.md.j2
+    application_mode: single
+    filter: |-
+      def requirements:
+        .attributes |= (sort_by(.key) | group_by(.requirement_level));
+      .registry |
+      [.attribute_groups[] | select(.id == "renamarr.log")] as $logs |
+      {
+        spans: (.spans | sort_by(.type) | map(requirements)),
+        logs: ($logs | map(requirements)),
+        fields: ([ (.spans[], $logs[]) | .attributes[] ] | unique_by(.key) | sort_by(.key))
+      }

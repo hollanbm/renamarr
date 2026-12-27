@@ -44,6 +44,7 @@ nav = [
         "configuration/opentelemetry/trace-detail.md",
         "configuration/opentelemetry/instrumentation.md",
         "configuration/opentelemetry/trace-exclusions.md",
+        "configuration/opentelemetry/reference.md",
       ] },
     ] },
     "configuration/specification.md",

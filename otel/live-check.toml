@@ -1,0 +1,75 @@
+[registry]
+path = "otel/semantic-conventions"
+v2 = true
+# The upstream 1.46.0 registry still declares signal-level requirements removed in Weaver 0.30.
+max_dependency_warnings = 1
+
+[live-check]
+format = "json"
+output = "http"
+fail_on = "none"
+
+[live-check.otlp]
+grpc_address = "127.0.0.1"
+grpc_port = 0
+http_port = 0
+admin_port = 0
+
+[[live-check.matchers]]
+id = "renamarr.scan"
+sample_type = "span"
+when = 'instrumentation_scope.name == "renamarr" && name == "renamarr.scan"'
+signal = "renamarr.scan"
+
+[[live-check.matchers]]
+id = "renamarr.analysis"
+sample_type = "span"
+when = 'instrumentation_scope.name == "renamarr" && name == "renamarr.analysis"'
+signal = "renamarr.analysis"
+
+[[live-check.matchers]]
+id = "renamarr.discovery"
+sample_type = "span"
+when = 'instrumentation_scope.name == "renamarr" && name == "renamarr.discovery"'
+signal = "renamarr.discovery"
+
+[[live-check.matchers]]
+id = "renamarr.file_renames"
+sample_type = "span"
+when = 'instrumentation_scope.name == "renamarr" && name == "renamarr.file_renames"'
+signal = "renamarr.file_renames"
+
+[[live-check.matchers]]
+id = "renamarr.folder_renames"
+sample_type = "span"
+when = 'instrumentation_scope.name == "renamarr" && name == "renamarr.folder_renames"'
+signal = "renamarr.folder_renames"
+
+[[live-check.matchers]]
+id = "renamarr.item"
+sample_type = "span"
+when = 'instrumentation_scope.name == "renamarr" && name == "renamarr.item"'
+signal = "renamarr.item"
+
+[[live-check.matchers]]
+id = "renamarr.command.wait"
+sample_type = "span"
+when = 'instrumentation_scope.name == "renamarr" && name == "renamarr.command.wait"'
+signal = "renamarr.command.wait"
+
+[[live-check.matchers]]
+id = "renamarr.http.client"
+sample_type = "span"
+when = '''
+instrumentation_scope.name == "opentelemetry.instrumentation.urllib3"
+  && "url.template" in attributes
+  && (("http.request.method" in attributes && name == attributes["http.request.method"] + " " + attributes["url.template"])
+   || ("http.method" in attributes && name == attributes["http.method"] + " " + attributes["url.template"]))
+'''
+signal = "renamarr.http.client"
+
+[[live-check.matchers]]
+id = "renamarr.log"
+sample_type = "log"
+when = 'instrumentation_scope.name == "renamarr" && event_name == ""'
+attribute_groups = ["renamarr.log"]

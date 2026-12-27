@@ -50,6 +50,30 @@ jobs:
               - 'renovate.json'
               - '.github/workflows/repo-checks.yaml'
 
+  telemetry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
+        with:
+          version: 2026.12.16
+          install_args: python uv github:open-telemetry/weaver
+
+      - name: Validate the telemetry registry
+        run: mise run telemetry-check
+
+      - name: Check the generated telemetry reference
+        run: mise run telemetry-docs-check
+
+      - name: Assess synthetic OTLP delivery
+        run: mise run telemetry-live-check
+
   # Formatting covers the whole repository regardless of the path filters.
   formatting:
     runs-on: ubuntu-latest
