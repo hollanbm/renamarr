@@ -1,0 +1,203 @@
+"""Replay synthetic delivery tests through Weaver without an external collector."""
+
+import json
+import os
+import re
+import subprocess
+import time
+from collections import Counter
+from contextlib import closing
+from http.client import HTTPConnection
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
+    ExportLogsServiceRequest,
+)
+
+type Batches = list[tuple[str, bytes]]
+
+
+class Captures:
+    """Collect only successful OTLP routes from the delivery tests' loopback receiver."""
+
+    def __init__(self) -> None:
+        self.standard: Batches = []
+        self.excluded: Batches = []
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_runtest_call(self, item: pytest.Function) -> None:
+        """Read the receiver after the test and before its environment is restored."""
+        receiver = item.funcargs["receiver"]
+        assert isinstance(receiver, dict)
+        batches = (
+            self.excluded if os.getenv("RENAMARR_TRACE_EXCLUDE") else self.standard
+        )
+        for route in ("/v1/traces", "/v1/logs"):
+            batches.extend((route, body) for body in receiver.get(route, []))
+
+
+def _request(port: int, path: str, body: bytes | None = None) -> bytes:
+    with closing(HTTPConnection("127.0.0.1", port, timeout=15)) as connection:
+        connection.request(
+            "GET" if body is None else "POST",
+            path,
+            body,
+            {"Content-Type": "application/x-protobuf"},
+        )
+        response = connection.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"Weaver {path} returned HTTP {response.status}")
+        return response.read()
+
+
+def _ports(process: subprocess.Popen[bytes], log: Path) -> tuple[int, int]:
+    deadline = time.monotonic() + 60
+    while process.poll() is None and time.monotonic() < deadline:
+        startup = log.read_text()
+        http = re.search(r"OTLP HTTP listener started on 127\.0\.0\.1:(\d+)", startup)
+        admin = re.search(r"http://127\.0\.0\.1:(\d+)/stop", startup)
+        if http and admin:
+            return int(http[1]), int(admin[1])
+        time.sleep(0.05)
+    raise RuntimeError(f"Weaver did not start\n{log.read_text()}")
+
+
+def _replay(batches: Batches) -> bytes:
+    command = ["weaver", "registry", "live-check", "--config", "otel/live-check.toml"]
+    with TemporaryDirectory() as directory:
+        log = Path(directory) / "startup.log"
+        with (
+            log.open("wb") as stderr,
+            subprocess.Popen(command, stderr=stderr) as process,
+        ):
+            try:
+                http, admin = _ports(process, log)
+                _request(admin, "/health")
+                for route, body in batches:
+                    _request(http, route, body)
+                _request(admin, "/stop", b"")
+                report = _request(admin, "/report")
+                _request(admin, "/shutdown", b"")
+                if process.wait(timeout=10):
+                    raise RuntimeError(log.read_text())
+                return report
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+
+def _mismatch(batches: Batches) -> Batches:
+    for route, body in batches:
+        if route != "/v1/logs":
+            continue
+        request = ExportLogsServiceRequest.FromString(body)
+        fields = (
+            field
+            for resource in request.resource_logs
+            for scope in resource.scope_logs
+            for record in scope.log_records
+            for field in record.attributes
+        )
+        for field in fields:
+            if field.key == "renamarr.dry_run":
+                field.value.string_value = "invalid"
+                return [(route, request.SerializeToString())]
+    raise AssertionError("Expected renamarr.dry_run on a scan log")
+
+
+type Findings = Counter[tuple[str, str]]
+
+
+def _assess(batches: Batches, *, control: bool = False) -> Findings:
+    findings: Findings = Counter()
+
+    def collect(node: dict[str, object]) -> dict[str, object]:
+        if node.get("type") == "PolicyFinding":
+            context = node["context"]
+            key = context.get("attribute_key") if isinstance(context, dict) else None
+            findings[str(node["id"]), str(key or node["signal_type"])] += 1
+        return node
+
+    stats = json.loads(_replay(batches), object_hook=collect)["statistics"]
+    totals = stats["total_entities_by_type"]
+    matchers = stats["matchers"]
+    assert all(not item["errors"] for item in matchers), matchers
+    matches = {item["id"]: item["matched"] for item in matchers}
+    assert matches["renamarr.log"] == totals["log"] > 0
+    if not control:
+        spans = stats["seen_registry_spans"]
+        assert all(spans.values()), spans
+        assert sum(spans.values()) == totals["span"] > 0, spans
+    return findings
+
+
+def _summary(findings: Findings) -> str:
+    notices = {
+        "not_stable",
+        "opt_in_attribute_not_present",
+        "conditionally_required_attribute_not_present",
+    }
+    lines = [
+        "## Weaver live-check",
+        "",
+        "All synthetic spans and logs matched. No required fields were missing with exclusions.",
+        "Negative control detected `type_mismatch` on `renamarr.dry_run`.",
+        "",
+        "Conformance findings are advisory.",
+        "Renamarr uses scalar `content_type` headers where OpenTelemetry uses `content-type` arrays.",
+        "",
+        "| Category | Finding | Field | Count |",
+        "| --- | --- | --- | ---: |",
+    ]
+    details = []
+    for (finding, field), count in sorted(findings.items()):
+        row = f"`{finding}` | `{field}` | {count} |"
+        if finding in notices:
+            details.append(f"| {row}")
+        else:
+            known = finding == "deprecated" and field in {
+                "http.method",
+                "http.status_code",
+            }
+            lines.append(f"| {'Known HTTP' if known else 'Review'} | {row}")
+    if details:
+        lines.extend(
+            [
+                "",
+                "<details><summary>Stability and optional or conditional fields</summary>",
+                "",
+                "| Finding | Field | Count |",
+                "| --- | --- | ---: |",
+                *details,
+                "",
+                "</details>",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def _main() -> None:
+    captures = Captures()
+    result = pytest.main(
+        ["--no-cov", "-q", "tests/telemetry/test_otlp_delivery.py"], plugins=[captures]
+    )
+    if result:
+        raise SystemExit(result)
+    standard = _assess(captures.standard)
+    excluded = _assess(captures.excluded)
+    assert not any(
+        finding == "required_attribute_not_present" for finding, _ in excluded
+    ), excluded
+    control = _assess(_mismatch(captures.standard), control=True)
+    assert control["type_mismatch", "renamarr.dry_run"] == 1, control
+    summary = _summary(standard + excluded)
+    print(summary)
+    if output := os.getenv("GITHUB_STEP_SUMMARY"):
+        with Path(output).open("a") as stream:
+            print(summary, file=stream)
+
+
+if __name__ == "__main__":
+    _main()

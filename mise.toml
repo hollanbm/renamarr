@@ -59,6 +59,10 @@ TELEMETRY_DOCS_DIR="$output" mise run telemetry-generate
 diff -u docs/configuration/opentelemetry/reference.md "$output/reference.md"
 '''
 
+[tasks.telemetry-live-check]
+description = "Check synthetic OTLP exports against the registry with Weaver"
+run = "uv run --locked --group test python -m scripts.weaver_live_check"
+
 [tasks.audit]
 description = "Audit locked Python dependencies"
 # Only docs screenshot tests use Pillow, and they never call ImageMath. Remove after upgrading Pillow to a fixed release.

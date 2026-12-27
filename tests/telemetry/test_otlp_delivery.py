@@ -17,6 +17,7 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 )
 from pyconfigparser import ConfigFileNotFoundError, configparser
 from pytest_mock import MockerFixture
+from structlog.contextvars import bound_contextvars
 
 from config_schema import CONFIG_SCHEMA
 from main import Main
@@ -107,6 +108,7 @@ def receiver(mocker: MockerFixture) -> Iterator[dict[str, list[bytes]]]:
                 return
             assert "traceparent" not in self.headers
             assert self.headers["Content-Type"] == "application/x-protobuf"
+            assert "Content-Encoding" not in self.headers
             assert self.headers["X-Test"] == "loopback"
             requests.setdefault(self.path, []).append(body)
             self.send_response(400 if self.path == "/reject" else 200)
@@ -152,6 +154,7 @@ def test_generated_clients_complete_folder_move_and_rescan(
     settings = TelemetrySettings(traces=mode != "disabled", full_trace=mode == "full")
     with (
         telemetry(settings) as tracer,
+        bound_contextvars(service=service.value, instance=service.value),
         arr_destination.set(url),
         closing(create_arr_adapter(service, url, uuid4().hex)) as adapter,
     ):
