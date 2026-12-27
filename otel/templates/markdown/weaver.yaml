@@ -6,6 +6,8 @@ whitespace_control:
 templates:
   - template: reference.md.j2
     application_mode: single
+    # Group requirements per signal, then build one glossary from the fields
+    # those signals use. This includes imported keys and omits unused definitions.
     filter: |-
       def requirements:
         .attributes |= (sort_by(.key) | group_by(.requirement_level));

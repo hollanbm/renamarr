@@ -1,5 +1,7 @@
 file_format: definition/2
 
+# The live-check matcher applies this group to every unnamed Renamarr log.
+# A field required here would also be required on messages outside a scan.
 attribute_groups:
   - id: renamarr.log
     visibility: public

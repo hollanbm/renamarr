@@ -1,5 +1,7 @@
 file_format: definition/2
 
+# Each metric inherits every label in its referenced groups. Recheck the
+# cardinality budget in the reference template when adding labels or enum values.
 attribute_groups:
   - id: renamarr.metric_identity
     visibility: internal
@@ -22,6 +24,8 @@ attribute_groups:
       - ref_group: renamarr.metric_scan
       - ref: renamarr.phase
         requirement_level: required
+  # Dry runs never wait for commands, so these measurements use the shared
+  # identity without the scan group's dry_run label.
   - id: renamarr.metric_command
     visibility: internal
     attributes:

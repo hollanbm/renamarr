@@ -38,6 +38,8 @@ def _fields(registry: Path) -> Fields:
 
 def _field_changes(before: Fields, after: Fields) -> list[str]:
     changes = []
+    # Weaver already reports whole signals added or removed. For shared signals,
+    # compare the union of fields so a label disappearing from one side is visible.
     for subject in before.keys() & after.keys():
         old, new = before[subject], after[subject]
         for field in old.keys() | new.keys():
@@ -91,6 +93,8 @@ def _compare(baseline: Path) -> str:
 
 
 def _summary(base: str) -> str:
+    # An empty listing means the registry is absent at this commit. Let Git
+    # fail if the checkout is too shallow to contain the base commit itself.
     if not subprocess.check_output(["git", "ls-tree", base, "--", _REGISTRY]):
         return "Initial telemetry baseline. The base commit has no registry."
 

@@ -1,6 +1,9 @@
 templates:
   - template: fields.json.j2
     application_mode: single
+    # Key fields by name so reordering attributes produces no changes.
+    # Resolved signal attributes supply imported types missing from .attributes.
+    # Compare enum values in a stable order and ignore edits to descriptions.
     filter: |-
       def requirements:
         .attributes | map({key: ("requirement " + .key), value: .requirement_level}) | from_entries;

@@ -22,6 +22,8 @@ type Findings = Counter[tuple[str, str, str]]
 
 _METRIC_NOTICES = {"not_stable", "conditionally_required_attribute_not_present"}
 _TRACE_AND_LOG_NOTICES = _METRIC_NOTICES | {"opt_in_attribute_not_present"}
+# Match the full (signal, finding, field) tuple so a known exception cannot
+# hide the same problem elsewhere. See docs/local-development/reviewing-telemetry.md.
 _EXCEPTIONS = {
     ("span", "deprecated", "http.method"),
     ("span", "deprecated", "http.status_code"),
@@ -80,6 +82,8 @@ def _sample(row: Measurement) -> dict[str, object]:
 
 
 def _check_metrics() -> None:
+    # Positive cases in metric-examples.json name workflows. Each negative case
+    # is keyed by the Weaver finding its invalid measurement should trigger once.
     examples: dict[str, dict[str, list[Measurement]]] = json.loads(
         Path("otel/metric-examples.json").read_text()
     )
@@ -104,6 +108,7 @@ def _check_metrics() -> None:
             ],
             input=json.dumps(samples).encode(),
         )
+        # Weaver ends the JSON Lines stream with totals across all samples.
         stats = json.loads(report.splitlines()[-1])
         findings = stats["advice_type_counts"]
         if kind == "positive":
@@ -176,6 +181,8 @@ def _replay(batches: Batches) -> bytes:
                 _request(admin, "/health")
                 for route, body in batches:
                     _request(http, route, body)
+                # Stop collection to finalize the report while the admin server
+                # is still available to serve it.
                 _request(admin, "/stop", b"")
                 report = _request(admin, "/report")
                 _request(admin, "/shutdown", b"")
@@ -219,6 +226,8 @@ def _assess(
         findings[str(node["signal_type"]), str(node["id"]), str(key or "—")] += 1
         return node
 
+    # Findings are nested under individual samples. The summary counts alone
+    # cannot tell us which field triggered a rule.
     stats = json.loads(_replay(batches), object_hook=collect)["statistics"]
     totals = stats["total_entities_by_type"]
     if mode == "metrics":
@@ -303,6 +312,8 @@ def _main() -> None:
         raise SystemExit(result)
     standard = _assess(captures.standard)
     excluded = _assess(captures.excluded)
+    # Replay the corrupted log separately so its expected failure never masks
+    # a real type mismatch in the captured exports.
     control = _assess(_mismatch(captures.standard), mode="control")
     assert control["log", "type_mismatch", "renamarr.dry_run"] == 1, control
     metrics = _assess(captures.metrics, mode="metrics")

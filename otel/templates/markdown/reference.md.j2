@@ -2,6 +2,7 @@
 {% for value in values %}`{{ value }}`{{ separator if not loop.last }}{% endfor %}
 {%- endmacro %}
 {% macro requirements(groups) %}
+{# Conditional requirements carry the text to display. Other levels are plain strings. #}
 {% for group in groups %}
 {% set level = group[0].requirement_level %}
 - **{{ level.conditionally_required | default(level | replace("_", " ") | capitalize) }}** {{ codes(group | map(attribute="key")) }}
@@ -52,6 +53,7 @@ Each scan discovers one series. A dry run proposes eight file changes. A live ru
 
 Zero means the scan adds nothing to that counter. A failed file phase also skips folder work for the whole library.
 
+{# These totals depend on which label combinations the recorder emits. Weaver only lists the allowed fields. #}
 ### Cardinality budget
 
 Only the attributes listed for each metric are allowed. Use the configured instance name with credential redaction and the service (`sonarr` or `radarr`). Choose stable, distinct, non-sensitive names within each service. Renaming an instance creates new series. Never include media titles, paths, IDs, URLs, error messages or other request details.
