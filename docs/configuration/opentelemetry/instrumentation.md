@@ -1,6 +1,6 @@
 # Instrumentation
 
-Set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` to turn off specific tracing features. These settings affect what Renamarr records. Scans, renames and [command polling](../command-polling.md) still run as configured.
+Set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` to turn off specific tracing features. Scans, renames and [command polling](../command-polling.md) still run as configured. [Workflow metrics](index.md#workflow-metrics) still include command waits and poll counts when you disable wait spans.
 
 > **Disabling spans can leave sensitive fields visible.** For example, with `renamarr_items` disabled, HTTP spans can still carry media titles, paths and IDs. Use [trace exclusions](trace-exclusions.md) to remove those fields wherever they appear in traces.
 

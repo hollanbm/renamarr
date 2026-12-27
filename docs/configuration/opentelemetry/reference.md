@@ -103,7 +103,7 @@ Each record carries a message body without an event name. Fields depend on the a
 
 ## Workflow metrics
 
-**Renamarr does not export metrics.** These definitions specify how to measure work in Sonarr and Radarr. All durations use a monotonic clock and seconds (`s`). Counters accumulate across scans.
+[Enable metric export](index.md#workflow-metrics) to track work in Sonarr and Radarr. All durations use a monotonic clock and seconds (`s`). Counters accumulate across scans and reset when Renamarr restarts.
 
 ### One series with eight pending files
 

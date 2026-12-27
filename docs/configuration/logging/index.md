@@ -2,12 +2,12 @@
 
 Renamarr writes to stdout by default. Follow a running container with `docker compose logs -f renamarr`. Set `LOG_LEVEL=DEBUG` to see analysis results and source locations.
 
-| Goal                                            | Guide                                             |
-| ----------------------------------------------- | ------------------------------------------------- |
-| Choose a format or parse scan totals            | [Output formats](output-formats.md)               |
-| Keep separate logs for each instance            | [File logging](file-logging.md)                   |
-| Update older settings and log parsers           | [Migrating from Loguru](migrating-from-loguru.md) |
-| Send operational logs and traces to a collector | [OpenTelemetry](../opentelemetry/index.md)        |
+| Goal                                         | Guide                                             |
+| -------------------------------------------- | ------------------------------------------------- |
+| Choose a format or parse scan totals         | [Output formats](output-formats.md)               |
+| Keep separate logs for each instance         | [File logging](file-logging.md)                   |
+| Update older settings and log parsers        | [Migrating from Loguru](migrating-from-loguru.md) |
+| Send logs, traces and metrics to a collector | [OpenTelemetry](../opentelemetry/index.md)        |
 
 ## Read a scan summary
 
