@@ -1,0 +1,18 @@
+templates:
+  - template: fields.json.j2
+    application_mode: single
+    filter: |-
+      def requirements:
+        .attributes | map({key: ("requirement " + .key), value: .requirement_level}) | from_entries;
+      def attributes:
+        [.attributes[], ((.metrics[], .spans[], .attribute_groups[]) | .attributes[])]
+        | unique_by(.key)[];
+      def field_type:
+        if type == "object" then [.members[].value] | sort else . end;
+      .registry |
+      [
+        (.metrics[] | {key: ("metric " + .name), value: ({instrument, unit} + requirements)}),
+        (.spans[] | {key: ("span " + .type), value: ({kind, name: [.name.templates[].pattern]} + requirements)}),
+        (.attribute_groups[] | {key: ("group " + .id), value: requirements}),
+        (attributes | {key: ("attribute " + .key), value: {type: (.type | field_type)}})
+      ] | from_entries

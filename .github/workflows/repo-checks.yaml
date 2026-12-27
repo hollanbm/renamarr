@@ -58,6 +58,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
+          # The PR merge commit's first parent is the exact base being reviewed.
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d  # v5.7.1
@@ -67,6 +69,12 @@ jobs:
 
       - name: Validate the telemetry registry
         run: mise run telemetry-check
+
+      - name: Review telemetry changes
+        if: github.event_name == 'pull_request'
+        env:
+          TELEMETRY_BASE: ${{ github.event.pull_request.base.sha }}
+        run: mise run telemetry-diff
 
       - name: Check the generated telemetry reference
         run: mise run telemetry-docs-check
