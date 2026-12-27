@@ -1,12 +1,12 @@
 # Instrumentation
 
-Set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` to turn off specific tracing features. Scans, renames and [command polling](../command-polling.md) still run as configured. [Workflow metrics](index.md#workflow-metrics) still include command waits and poll counts when you disable wait spans.
+If your [trace](traces.md) is hard to read, you can turn off the parts you don’t need. For example, hiding command waits leaves [status checks](../command-polling.md) running as usual. [Metrics](metrics.md) still count those checks and measure the wait.
 
 > **Disabling spans can leave sensitive fields visible.** For example, with `renamarr_items` disabled, HTTP spans can still carry media titles, paths and IDs. Use [trace exclusions](trace-exclusions.md) to remove those fields wherever they appear in traces.
 
 ## Supported identifiers
 
-Renamarr reads a comma-separated list, ignores case and surrounding whitespace, and skips identifiers it doesn't recognize. Each selection takes precedence over [trace detail](trace-detail.md).
+Set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` to one or more names from the table, separated by commas. The setting applies in [both trace modes](trace-detail.md). Renamarr ignores case, surrounding spaces and unknown names.
 
 | Identifier         | What Renamarr disables                                                  | What remains                                                                           |
 | ------------------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -24,7 +24,7 @@ In the default compact mode, disable command waits and HTTP instrumentation toge
 
 ```yaml
 environment:
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
   OTEL_PYTHON_DISABLED_INSTRUMENTATIONS: renamarr_polling,urllib3
 ```
 
@@ -36,7 +36,7 @@ Use full mode with `renamarr_items` disabled to see fast reads and individual po
 
 ```yaml
 environment:
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
   RENAMARR_TRACE_DETAIL: full
   OTEL_PYTHON_DISABLED_INSTRUMENTATIONS: renamarr_items
 ```

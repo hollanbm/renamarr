@@ -28,4 +28,4 @@ Check `docker compose logs renamarr` for warnings. Confirm that `log_to_file` is
 
 ## No logs, traces or metrics appear in the collector
 
-Check the [OpenTelemetry endpoint and signal settings](../configuration/opentelemetry/index.md#troubleshooting). Renamarr continues scanning and writing local logs when the collector is unavailable.
+[Check the collector connection](../configuration/opentelemetry/collector.md#troubleshooting) if logs, metrics or traces are missing. Renamarr continues scanning and writing local logs when the collector is unavailable.

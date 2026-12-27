@@ -47,7 +47,7 @@ Set these in the process environment or under `services.renamarr.environment` in
 
 ### OpenTelemetry
 
-Export stays off until you set an endpoint. A shared URL enables logs and traces. [Enable metrics](opentelemetry/index.md#workflow-metrics) separately. Review [which fields are exported](opentelemetry/trace-exclusions.md#exported-data) before connecting a collector.
+Renamarr sends nothing to a collector by default. A [shared URL](opentelemetry/index.md#quick-start) enables logs and [traces](opentelemetry/traces.md). [Turn on metrics](opentelemetry/metrics.md#turn-on-metrics) separately. Review [what Renamarr sends](opentelemetry/trace-exclusions.md#exported-data) before connecting a collector.
 
 | Variable                                                                 | Default                        | Meaning                                                                                                           |
 | ------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
@@ -72,4 +72,4 @@ Export stays off until you set an endpoint. A shared URL enables logs and traces
 | `RENAMARR_TRACE_EXCLUDE`                                                 | Empty                          | Comma-separated [field categories](opentelemetry/trace-exclusions.md#field-categories) to omit from traces.       |
 | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS`                                  | Empty                          | Comma-separated [instrumentation identifiers](opentelemetry/instrumentation.md#supported-identifiers) to disable. |
 
-Use `OTEL_EXPORTER_OTLP_LOGS_*`, `OTEL_EXPORTER_OTLP_TRACES_*` or `OTEL_EXPORTER_OTLP_METRICS_*` to override a shared transport setting for one signal. See [OpenTelemetry configuration](opentelemetry/index.md#configuration) for examples of service identity, authentication and sampling.
+Use `OTEL_EXPORTER_OTLP_LOGS_*`, `OTEL_EXPORTER_OTLP_TRACES_*` or `OTEL_EXPORTER_OTLP_METRICS_*` to override a shared setting for logs, traces or metrics. See [collector setup](opentelemetry/collector.md) for authentication and service names. To keep only a fraction of scans, [configure trace sampling](opentelemetry/traces.md#save-fewer-traces).

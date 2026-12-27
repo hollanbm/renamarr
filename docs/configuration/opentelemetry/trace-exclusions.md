@@ -1,10 +1,10 @@
 # Trace exclusions
 
-Use `RENAMARR_TRACE_EXCLUDE` to remove fields from exported spans while keeping their timings. It applies to both [compact and full traces](trace-detail.md). By default, the exclusion list is empty.
+You can [hide titles, paths and server details](#hide-media-and-server-details) and still see how long each step took. Set `RENAMARR_TRACE_EXCLUDE` to choose what Renamarr leaves out of [traces](traces.md). The list starts empty and applies in [both trace modes](trace-detail.md).
 
 ## Excluding fields or disabling instrumentation
 
-Choose an exclusion to hide data across spans. Choose an [instrumentation identifier](instrumentation.md) to stop recording a feature.
+Use an exclusion to hide a field wherever it appears in the trace. To remove a whole step, [turn off that tracing feature](instrumentation.md).
 
 | Area     | `RENAMARR_TRACE_EXCLUDE`                                                                                                           | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS`                                          |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -18,7 +18,7 @@ This example keeps timings, HTTP status codes, route templates and batch counts 
 
 ```yaml
 environment:
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
   RENAMARR_TRACE_EXCLUDE: titles,paths,ids,host,instance,errors
 ```
 
@@ -28,7 +28,7 @@ To investigate slow commands, keep wait timings and individual HTTP polls. Disab
 
 ```yaml
 environment:
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
   RENAMARR_TRACE_DETAIL: full
   OTEL_PYTHON_DISABLED_INSTRUMENTATIONS: renamarr_items
   RENAMARR_TRACE_EXCLUDE: titles,paths,ids
@@ -72,6 +72,6 @@ Scan spans and summary logs include `renamarr.dry_run`, `renamarr.file_renames.p
 
 Trace exclusions leave logs, metrics and resource attributes unchanged. OTLP logs include operational messages, service and instance names, phases and numeric counters. They omit media titles, paths, free-form `error` details and tracebacks. Renamarr redacts the active Arr API key and URL credentials from exported log attributes.
 
-Every [workflow metric](reference.md#workflow-metrics) includes the Arr service and instance name, even if you exclude `instance` from traces. Set `OTEL_METRICS_EXPORTER: none` to stop sending metrics.
+Every [metric](metrics.md) includes the service and configured instance name (`renamarr.instance`), even if you exclude `instance` from traces. Set `OTEL_METRICS_EXPORTER: none` to stop sending metrics.
 
 Choose non-sensitive instance names and resource attributes. Check [local logs](../logging/output-formats.md#update-failure-alerts) for troubleshooting details. If you collect stdout or run a separate instrumentation agent, review its capture and export settings independently.
