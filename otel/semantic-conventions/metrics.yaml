@@ -1,0 +1,153 @@
+file_format: definition/2
+
+attribute_groups:
+  - id: renamarr.metric_identity
+    visibility: internal
+    attributes:
+      - ref: renamarr.service
+        requirement_level: required
+      - ref: renamarr.instance
+        requirement_level: required
+  - id: renamarr.metric_scan
+    visibility: internal
+    attributes:
+      - ref_group: renamarr.metric_identity
+      - ref: renamarr.dry_run
+        requirement_level: required
+      - ref: renamarr.outcome
+        requirement_level: required
+  - id: renamarr.metric_phase
+    visibility: internal
+    attributes:
+      - ref_group: renamarr.metric_scan
+      - ref: renamarr.phase
+        requirement_level: required
+  - id: renamarr.metric_command
+    visibility: internal
+    attributes:
+      - ref_group: renamarr.metric_identity
+      - ref: renamarr.command
+        requirement_level: required
+      - ref: renamarr.outcome
+        requirement_level: required
+      - ref: renamarr.failure_reason
+        requirement_level:
+          conditionally_required: Only on failed waits
+
+metrics:
+  - name: renamarr.scan.count
+    instrument: counter
+    unit: '{scan}'
+    brief: Initial and scheduled instance runs.
+    note: >-
+      Add one when the job ends, including dry runs and early returns. Use `success` for a
+      successful scan result and `failed` for an empty library, recorded failures or an
+      unexpected exception, including adapter setup or cleanup errors.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_scan
+  - name: renamarr.scan.duration
+    instrument: histogram
+    unit: s
+    brief: Elapsed time for one instance run.
+    note: >-
+      Measure from adapter setup through cleanup. Record once alongside the scan count
+      with the same mode and outcome, including failed and interrupted runs that unwind.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_scan
+  - name: renamarr.phase.duration
+    instrument: histogram
+    unit: s
+    brief: Elapsed time in one scan phase.
+    note: >-
+      Record once on exit from each entered phase, including skipped phases. Omit phases
+      never reached after an early return. Use `failed` for exceptions, empty discovery
+      or any failed work. Otherwise use `planned` for dry-run proposals, `success` for
+      successful work or discovery, and `skipped` for disabled or unnecessary work.
+      Dry runs skip analysis.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_phase
+  - name: renamarr.media.discovered
+    instrument: counter
+    unit: '{item}'
+    brief: Movies or series observed across scans.
+    note: >-
+      Add the library size once on successful discovery in either mode, even if later
+      work fails. Empty or failed discovery adds nothing. Each scan counts its own observations.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_identity
+      - ref: renamarr.dry_run
+        requirement_level: required
+  - name: renamarr.rename.items
+    instrument: counter
+    unit: '{item}'
+    brief: Movies or series processed in each rename phase.
+    note: >-
+      At the end of `file_renames` and `folder_renames`, add each nonzero summary count
+      for `success`, `failed` and `skipped` separately. Count each affected item in a
+      failed batch and preserve individual verification results. File success requires
+      verification. Folder success requires completion of the move and rescan workflow.
+      Disabled folders or file failures skip all discovered folders. Dry runs count
+      only skips and preview failures here. Omit phases without a summary.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_phase
+  - name: renamarr.rename.files.planned
+    instrument: counter
+    unit: '{file}'
+    brief: Individual file changes proposed by dry runs.
+    note: >-
+      Add the file phase's planned total when its summary is available. Count every
+      preview entry, including proposals retained when another preview fails. Live runs
+      and skipped work add nothing.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_identity
+  - name: renamarr.rename.folders.planned
+    instrument: counter
+    unit: '{folder}'
+    brief: Individual folder changes proposed by dry runs.
+    note: >-
+      Add the folder phase's planned total when its summary is available. Keep proposals
+      from successful previews even if others fail. Live runs and skipped work add nothing.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_identity
+  - name: renamarr.rename.files.verified
+    instrument: counter
+    unit: '{file}'
+    brief: Files covered by successful live verification.
+    note: >-
+      When a post-command preview finds no pending changes for an item, add the number
+      of distinct file IDs in its original candidate once. This measures candidate
+      coverage. Renamarr cannot prove each filesystem change. Failed or incomplete
+      verification, skipped work and dry runs add nothing.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_identity
+  - name: renamarr.command.wait.duration
+    instrument: histogram
+    unit: s
+    brief: Elapsed time waiting for one Arr command.
+    note: >-
+      Record once from wait entry to exit, including status requests and sleeps.
+      Use `success` on successful completion or `failed` with `timeout`, `unsuccessful`
+      or `lookup_failed`. The observation count gives the number of waits. Dry runs,
+      submission failures and moves without a command ID start no wait.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_command
+  - name: renamarr.command.polls
+    instrument: counter
+    unit: '{poll}'
+    brief: Command status lookups attempted.
+    note: >-
+      Add the attempt count once at wait exit with the same command, outcome and
+      failure reason as the wait duration. Include the first lookup and any failed
+      lookup. Dry runs and operations without a wait add nothing.
+    stability: development
+    attributes:
+      - ref_group: renamarr.metric_command

@@ -1,0 +1,62 @@
+{
+  "positive": {
+    "preview": [
+      {"name": "media.discovered", "unit": "{item}", "value": 1, "attributes": {"dry_run": true}},
+      {"name": "rename.files.planned", "unit": "{file}", "value": 8, "attributes": {}},
+      {"name": "rename.folders.planned", "unit": "{folder}", "value": 1, "attributes": {}},
+      {"name": "phase.duration", "unit": "s", "value": 0.4, "attributes": {"dry_run": true, "phase": "file_renames", "outcome": "planned"}},
+      {"name": "scan.count", "unit": "{scan}", "value": 1, "attributes": {"dry_run": true, "outcome": "success"}},
+      {"name": "scan.duration", "unit": "s", "value": 0.8, "attributes": {"dry_run": true, "outcome": "success"}}
+    ],
+    "verified": [
+      {"name": "media.discovered", "unit": "{item}", "value": 1, "attributes": {"dry_run": false}},
+      {"name": "command.wait.duration", "unit": "s", "value": 2.1, "attributes": {"command": "file_rename", "outcome": "success"}},
+      {"name": "command.polls", "unit": "{poll}", "value": 2, "attributes": {"command": "file_rename", "outcome": "success"}},
+      {"name": "rename.items", "unit": "{item}", "value": 1, "attributes": {"dry_run": false, "phase": "file_renames", "outcome": "success"}},
+      {"name": "rename.files.verified", "unit": "{file}", "value": 8, "attributes": {}}
+    ],
+    "incomplete": [
+      {"name": "media.discovered", "unit": "{item}", "value": 1, "attributes": {"dry_run": false}},
+      {"name": "rename.items", "unit": "{item}", "value": 1, "attributes": {"dry_run": false, "phase": "file_renames", "outcome": "failed"}},
+      {"name": "rename.items", "unit": "{item}", "value": 1, "attributes": {"dry_run": false, "phase": "folder_renames", "outcome": "skipped"}}
+    ],
+    "empty_or_failed_discovery": [
+      {"name": "phase.duration", "unit": "s", "value": 0.001, "attributes": {"dry_run": false, "phase": "analysis", "outcome": "skipped"}},
+      {"name": "phase.duration", "unit": "s", "value": 0.2, "attributes": {"dry_run": false, "phase": "discovery", "outcome": "failed"}},
+      {"name": "scan.count", "unit": "{scan}", "value": 1, "attributes": {"dry_run": false, "outcome": "failed"}},
+      {"name": "scan.duration", "unit": "s", "value": 0.3, "attributes": {"dry_run": false, "outcome": "failed"}}
+    ],
+    "mixed_batch": [
+      {"service": "radarr", "name": "media.discovered", "unit": "{item}", "value": 3, "attributes": {"dry_run": false}},
+      {"service": "radarr", "name": "rename.items", "unit": "{item}", "value": 2, "attributes": {"dry_run": false, "phase": "file_renames", "outcome": "success"}},
+      {"service": "radarr", "name": "rename.files.verified", "unit": "{file}", "value": 2, "attributes": {}},
+      {"service": "radarr", "name": "rename.items", "unit": "{item}", "value": 1, "attributes": {"dry_run": false, "phase": "file_renames", "outcome": "failed"}},
+      {"service": "radarr", "name": "rename.items", "unit": "{item}", "value": 3, "attributes": {"dry_run": false, "phase": "folder_renames", "outcome": "skipped"}}
+    ],
+    "partial_preview": [
+      {"name": "rename.files.planned", "unit": "{file}", "value": 3, "attributes": {}},
+      {"name": "rename.items", "unit": "{item}", "value": 1, "attributes": {"dry_run": true, "phase": "file_renames", "outcome": "failed"}},
+      {"name": "rename.items", "unit": "{item}", "value": 2, "attributes": {"dry_run": true, "phase": "folder_renames", "outcome": "skipped"}}
+    ],
+    "lookup_failed": [
+      {"name": "command.wait.duration", "unit": "s", "value": 0.1, "attributes": {"command": "folder_rescan", "outcome": "failed", "failure_reason": "lookup_failed"}},
+      {"name": "command.polls", "unit": "{poll}", "value": 1, "attributes": {"command": "folder_rescan", "outcome": "failed", "failure_reason": "lookup_failed"}}
+    ],
+    "unsuccessful": [
+      {"name": "command.wait.duration", "unit": "s", "value": 3.4, "attributes": {"command": "folder_move", "outcome": "failed", "failure_reason": "unsuccessful"}},
+      {"name": "command.polls", "unit": "{poll}", "value": 2, "attributes": {"command": "folder_move", "outcome": "failed", "failure_reason": "unsuccessful"}}
+    ],
+    "timeout": [
+      {"name": "command.wait.duration", "unit": "s", "value": 60, "attributes": {"command": "analysis", "outcome": "failed", "failure_reason": "timeout"}},
+      {"name": "command.polls", "unit": "{poll}", "value": 13, "attributes": {"command": "analysis", "outcome": "failed", "failure_reason": "timeout"}}
+    ]
+  },
+  "negative": {
+    "unit_mismatch": [{"name": "scan.duration", "unit": "ms", "value": 800, "attributes": {"dry_run": false, "outcome": "success"}}],
+    "unexpected_instrument": [{"name": "rename.files.planned", "instrument": "gauge", "unit": "{file}", "value": 8, "attributes": {}}],
+    "type_mismatch": [{"name": "media.discovered", "unit": "{item}", "value": 1, "attributes": {"dry_run": "true"}}],
+    "undefined_enum_variant": [{"name": "scan.count", "unit": "{scan}", "value": 1, "attributes": {"dry_run": false, "outcome": "unknown"}}],
+    "unexpected_attribute": [{"name": "rename.files.verified", "unit": "{file}", "value": 8, "attributes": {"media.id": 1}}],
+    "required_attribute_not_present": [{"name": "scan.count", "unit": "{scan}", "value": 1, "attributes": {"dry_run": true}}]
+  }
+}

@@ -14,5 +14,6 @@ templates:
       {
         spans: (.spans | sort_by(.type) | map(requirements)),
         logs: ($logs | map(requirements)),
-        fields: ([ (.spans[], $logs[]) | .attributes[] ] | unique_by(.key) | sort_by(.key))
+        metrics: (.metrics | sort_by(.name) | map(requirements)),
+        fields: ([ (.spans[], $logs[], .metrics[]) | .attributes[] ] | unique_by(.key) | sort_by(.key))
       }

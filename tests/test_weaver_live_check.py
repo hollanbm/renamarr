@@ -61,6 +61,7 @@ def test_reports_findings_separately_from_control(
         return 0
 
     mocker.patch("pytest.main", side_effect=delivery)
+    mocker.patch.object(live, "_check_metrics")
     replay = mocker.patch.object(
         live,
         "_replay",

@@ -41,7 +41,7 @@ A trace follows one scan. Each span measures an operation within that scan, and 
 | Turn off item spans, command wait spans or HTTP instrumentation | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` | [Instrumentation](instrumentation.md)   |
 | Hide fields such as titles or paths while keeping timings       | `RENAMARR_TRACE_EXCLUDE`                | [Trace exclusions](trace-exclusions.md) |
 
-See the [telemetry reference](reference.md) for span names, log attributes, field types and allowed values.
+See the [telemetry reference](reference.md) for span names, log attributes, field types and allowed values. The [workflow metric definitions](reference.md#workflow-metrics) describe how to count work. Renamarr exports only logs and traces.
 
 ## Configuration
 
