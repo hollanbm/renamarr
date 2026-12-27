@@ -77,12 +77,14 @@ def test_reports_findings_separately_from_control(
             _report(
                 ("deprecated", "http.method"),
                 ("not_stable", "renamarr.service"),
-                ("type_mismatch", "renamarr.instance"),
+                ("illegal_namespace", "renamarr.command.id"),
+                ("undefined_enum_variant", "error.type"),
+                ("opt_in_attribute_not_present", "renamarr.instance"),
             )
             if ci
             else _report(),
             _report(),
-            _report(("type_mismatch", "renamarr.dry_run")),
+            _report(("type_mismatch", "renamarr.dry_run"), signal_type="log"),
             _report(
                 (
                     "conditionally_required_attribute_not_present",
@@ -105,12 +107,14 @@ def test_reports_findings_separately_from_control(
     assert "| `type_mismatch` | `renamarr.dry_run`" not in output
     if ci:
         assert summary.read_text() == output
-        assert "Known HTTP | `deprecated` | `http.method`" in output
-        assert "Review | `type_mismatch` | `renamarr.instance`" in output
+        assert "Exception | span | `deprecated` | `http.method`" in output
+        assert (
+            "Exception | span | `illegal_namespace` | `renamarr.command.id`" in output
+        )
         assert "renamarr.failure_reason" in output
         assert "<details>" in output
     else:
-        assert "Review | `missing_attribute` | `service.name`" in output
+        assert "Exception | resource | `missing_attribute` | `service.name`" in output
         assert "<details>" not in output
 
 
@@ -131,41 +135,54 @@ def test_control_requires_a_dry_run_field() -> None:
 
 
 @pytest.mark.parametrize(
-    ("report", "expected"),
+    ("signal", "finding", "field"),
     [
-        (_report(matched=0), r"renamarr\.scan"),
-        (
-            _report(("required_attribute_not_present", "renamarr.service")),
-            "required_attribute_not_present",
-        ),
+        ("span", "required_attribute_not_present", "renamarr.service"),
+        ("span", "deprecated", "renamarr.instance"),
+        ("log", "type_mismatch", "renamarr.dry_run"),
+        ("log", "deprecated", "http.method"),
+        ("resource", "missing_attribute", "renamarr.instance"),
+        ("metric", "missing_attribute", "service.name"),
+        ("metric", "unit_mismatch", ""),
     ],
 )
-def test_missing_matches_or_required_exclusion_fields_fail(
-    report: bytes, expected: str, mocker: MockerFixture
+def test_unexpected_findings_fail_after_writing_the_summary(
+    signal: str, finding: str, field: str, mocker: MockerFixture, tmp_path: Path
 ) -> None:
+    summary = tmp_path / "summary"
+    mocker.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)})
     mocker.patch("pytest.main", return_value=0)
-    mocker.patch.object(live, "_replay", side_effect=[_report(), report])
-    with pytest.raises(AssertionError, match=expected):
+    mocker.patch.object(live, "_mismatch", return_value=[])
+    mocker.patch.object(live, "_check_metrics")
+    report = _report((finding, field), signal_type=signal)
+    control = _report(("type_mismatch", "renamarr.dry_run"), signal_type="log")
+    mocker.patch.object(
+        live,
+        "_replay",
+        side_effect=[
+            _report(),
+            report if signal in {"span", "log"} else _report(),
+            control,
+            report if signal in {"resource", "metric"} else _report(),
+        ],
+    )
+    with pytest.raises(SystemExit, match=f"{signal} {finding}"):
         live._main()
+    assert f"Failure | {signal} | `{finding}` | `{field or '—'}`" in summary.read_text()
 
 
-@pytest.mark.parametrize(
-    ("report", "expected"),
-    [
-        (_report(matched=0), r"renamarr\.scan\.count"),
-        (_report(total=2), r"renamarr\.scan\.count"),
-        (
-            _report(("missing_attribute", "renamarr.media.id"), signal_type="metric"),
-            "missing_attribute",
-        ),
-        (_report(("unit_mismatch", "metric"), signal_type="metric"), "unit_mismatch"),
-    ],
-)
-def test_metric_replay_rejects_missing_or_unmatched_metrics_and_invalid_fields(
-    report: bytes, expected: str, mocker: MockerFixture
+def test_unmatched_span_fails(mocker: MockerFixture) -> None:
+    mocker.patch.object(live, "_replay", return_value=_report(matched=0))
+    with pytest.raises(AssertionError, match=r"renamarr\.scan"):
+        live._assess([])
+
+
+@pytest.mark.parametrize("report", [_report(matched=0), _report(total=2)])
+def test_metric_replay_rejects_missing_or_unmatched_metrics(
+    report: bytes, mocker: MockerFixture
 ) -> None:
     mocker.patch.object(live, "_replay", return_value=report)
-    with pytest.raises(AssertionError, match=expected):
+    with pytest.raises(AssertionError, match=r"renamarr\.scan\.count"):
         live._assess([], mode="metrics")
 
 

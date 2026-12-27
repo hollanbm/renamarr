@@ -18,8 +18,22 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
 )
 
 type Batches = list[tuple[str, bytes]]
+type Findings = Counter[tuple[str, str, str]]
 
 _METRIC_NOTICES = {"not_stable", "conditionally_required_attribute_not_present"}
+_TRACE_AND_LOG_NOTICES = _METRIC_NOTICES | {"opt_in_attribute_not_present"}
+_EXCEPTIONS = {
+    ("span", "deprecated", "http.method"),
+    ("span", "deprecated", "http.status_code"),
+    ("span", "illegal_namespace", "renamarr.command.id"),
+    ("span", "undefined_enum_variant", "error.type"),
+    ("resource", "missing_attribute", "service.instance.id"),
+    ("resource", "missing_attribute", "service.name"),
+    ("resource", "missing_attribute", "service.namespace"),
+    ("resource", "missing_attribute", "telemetry.sdk.language"),
+    ("resource", "missing_attribute", "telemetry.sdk.name"),
+    ("resource", "missing_attribute", "telemetry.sdk.version"),
+}
 
 
 class Measurement(TypedDict):
@@ -192,9 +206,6 @@ def _mismatch(batches: Batches) -> Batches:
     raise AssertionError("Expected renamarr.dry_run on a scan log")
 
 
-type Findings = Counter[tuple[str, str]]
-
-
 def _assess(
     batches: Batches, *, mode: Literal["standard", "control", "metrics"] = "standard"
 ) -> Findings:
@@ -203,14 +214,9 @@ def _assess(
     def collect(node: dict[str, object]) -> dict[str, object]:
         if node.get("type") != "PolicyFinding":
             return node
-        finding = str(node["id"])
-        if mode == "metrics" and finding not in _METRIC_NOTICES:
-            assert (
-                node["signal_type"] == "resource" and finding == "missing_attribute"
-            ), node
         context = node["context"]
         key = context.get("attribute_key") if isinstance(context, dict) else None
-        findings[finding, str(key or node["signal_type"])] += 1
+        findings[str(node["signal_type"]), str(node["id"]), str(key or "—")] += 1
         return node
 
     stats = json.loads(_replay(batches), object_hook=collect)["statistics"]
@@ -232,47 +238,54 @@ def _assess(
     return findings
 
 
-def _summary(findings: Findings) -> str:
-    notices = _METRIC_NOTICES | {"opt_in_attribute_not_present"}
+def _report(findings: Findings) -> None:
     lines = [
         "## Weaver live-check",
         "",
-        "All synthetic spans and logs matched. No required fields were missing with exclusions.",
+        "All synthetic spans and logs matched, including runs with exclusions.",
         "Negative control detected `type_mismatch` on `renamarr.dry_run`.",
         "OTLP exports covered every workflow metric in the registry.",
         "Metric examples matched the registry and the negative controls produced the expected findings.",
         "",
-        "Unexpected workflow metric findings fail the check. Other findings are advisory.",
-        "Renamarr uses scalar `content_type` headers where OpenTelemetry uses `content-type` arrays.",
+        "Unexpected findings fail the check. Documented exceptions and notices are advisory.",
         "",
-        "| Category | Finding | Field | Count |",
-        "| --- | --- | --- | ---: |",
+        "| Category | Signal | Finding | Field | Count |",
+        "| --- | --- | --- | --- | ---: |",
     ]
     details = []
-    for (finding, field), count in sorted(findings.items()):
-        row = f"`{finding}` | `{field}` | {count} |"
+    failures = []
+    for (signal, finding, field), count in sorted(findings.items()):
+        notices = (
+            _TRACE_AND_LOG_NOTICES if signal in {"span", "log"} else _METRIC_NOTICES
+        )
+        row = f"{signal} | `{finding}` | `{field}` | {count} |"
         if finding in notices:
             details.append(f"| {row}")
+        elif (signal, finding, field) in _EXCEPTIONS:
+            lines.append(f"| Exception | {row}")
         else:
-            known = finding == "deprecated" and field in {
-                "http.method",
-                "http.status_code",
-            }
-            lines.append(f"| {'Known HTTP' if known else 'Review'} | {row}")
+            lines.append(f"| Failure | {row}")
+            failures.append(f"{signal} {finding} on {field}")
     if details:
         lines.extend(
             [
                 "",
                 "<details><summary>Stability and optional or conditional fields</summary>",
                 "",
-                "| Finding | Field | Count |",
-                "| --- | --- | ---: |",
+                "| Signal | Finding | Field | Count |",
+                "| --- | --- | --- | ---: |",
                 *details,
                 "",
                 "</details>",
             ]
         )
-    return "\n".join(lines)
+    summary = "\n".join(lines)
+    print(summary)
+    if output := os.getenv("GITHUB_STEP_SUMMARY"):
+        with Path(output).open("a") as stream:
+            print(summary, file=stream)
+    if failures:
+        raise SystemExit("Unexpected Weaver findings:\n" + "\n".join(failures))
 
 
 def _main() -> None:
@@ -290,18 +303,11 @@ def _main() -> None:
         raise SystemExit(result)
     standard = _assess(captures.standard)
     excluded = _assess(captures.excluded)
-    assert not any(
-        finding == "required_attribute_not_present" for finding, _ in excluded
-    ), excluded
     control = _assess(_mismatch(captures.standard), mode="control")
-    assert control["type_mismatch", "renamarr.dry_run"] == 1, control
+    assert control["log", "type_mismatch", "renamarr.dry_run"] == 1, control
     metrics = _assess(captures.metrics, mode="metrics")
     _check_metrics()
-    summary = _summary(standard + excluded + metrics)
-    print(summary)
-    if output := os.getenv("GITHUB_STEP_SUMMARY"):
-        with Path(output).open("a") as stream:
-            print(summary, file=stream)
+    _report(standard + excluded + metrics)
 
 
 if __name__ == "__main__":
