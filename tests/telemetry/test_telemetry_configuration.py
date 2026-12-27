@@ -95,6 +95,45 @@ def test_activation(
 
 
 @pytest.mark.parametrize(
+    ("settings", "enabled"),
+    [
+        ({"OTEL_METRICS_EXPORTER": "otlp"}, False),
+        ({"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": ENDPOINT + "/v1/metrics"}, True),
+        (
+            {
+                "OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT,
+                "OTEL_METRICS_EXPORTER": " OTLP ",
+            },
+            True,
+        ),
+        (
+            {"OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT, "OTEL_METRICS_EXPORTER": " "},
+            False,
+        ),
+        (
+            {
+                "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "invalid",
+                "OTEL_METRICS_EXPORTER": "none",
+            },
+            False,
+        ),
+        (
+            {
+                "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "invalid",
+                "OTEL_SDK_DISABLED": "true",
+            },
+            False,
+        ),
+    ],
+)
+def test_metric_opt_in(
+    settings: dict[str, str], enabled: bool, mocker: MockerFixture
+) -> None:
+    mocker.patch.dict(os.environ, settings, clear=True)
+    assert TelemetrySettings.from_environment().metrics is enabled
+
+
+@pytest.mark.parametrize(
     "disabled",
     [
         {"renamarr_items"},
@@ -126,6 +165,8 @@ def test_detail_opt_outs_preserve_both_signals(
     [
         ("LOGS_EXPORTER", "console"),
         ("TRACES_EXPORTER", "zipkin"),
+        ("METRICS_EXPORTER", "prometheus"),
+        ("EXPORTER_OTLP_METRICS_ENDPOINT", "invalid"),
         ("EXPORTER_OTLP_PROTOCOL", "grpc"),
         ("EXPORTER_OTLP_TRACES_PROTOCOL", "http/json"),
         ("EXPORTER_OTLP_ENDPOINT", "ftp://collector.test"),

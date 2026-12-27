@@ -153,7 +153,7 @@ def test_generated_clients_complete_folder_move_and_rescan(
         os.environ["OTEL_TRACES_SAMPLER"] = "always_off"
     settings = TelemetrySettings(traces=mode != "disabled", full_trace=mode == "full")
     with (
-        telemetry(settings) as tracer,
+        telemetry(settings) as signals,
         bound_contextvars(service=service.value, instance=service.value),
         arr_destination.set(url),
         closing(create_arr_adapter(service, url, uuid4().hex)) as adapter,
@@ -162,7 +162,7 @@ def test_generated_clients_complete_folder_move_and_rescan(
             service.value,
             adapter,
             rename_folders=True,
-            tracer=tracer,
+            tracer=signals.tracer,
             full_trace=settings.full_trace,
         ).scan()
     assert result.successful

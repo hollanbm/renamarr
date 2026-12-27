@@ -4,6 +4,7 @@ import signal
 from threading import Event
 
 import pytest
+from opentelemetry.metrics import NoOpMeter
 from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import NoOpTracer
@@ -23,6 +24,8 @@ from renamarr.telemetry.configuration import TelemetrySettings, telemetry
         TelemetrySettings(logs=True),
         TelemetrySettings(traces=True),
         TelemetrySettings(True, True),
+        TelemetrySettings(metrics=True),
+        TelemetrySettings(True, True, metrics=True),
     ],
 )
 def test_lifetime_and_signal_isolation(
@@ -37,16 +40,30 @@ def test_lifetime_and_signal_isolation(
         configuration, "OTLPSpanExporter", return_value=traces
     )
     resource = mocker.spy(configuration, "create_resource")
+    metrics = configuration.OTLPMetricExporter()
+    metric_exporter = mocker.patch.object(
+        configuration, "OTLPMetricExporter", return_value=metrics
+    )
+    export = mocker.patch.object(metrics, "export")
     mocker.patch.dict(os.environ, {}, clear=True)
     LoggingConfigurator().configure_stdout(correlate=settings.traces)
     namespace = logging.getLogger("renamarr")
     original = namespace.handlers.copy()
-    with telemetry(settings) as tracer:
-        assert isinstance(tracer, NoOpTracer) is not settings.traces
-        with tracer.start_as_current_span("test"):
+    with telemetry(settings) as signals:
+        assert isinstance(signals.tracer, NoOpTracer) is not settings.traces
+        assert isinstance(signals.meter, NoOpMeter) is not settings.metrics
+        signals.meter.create_counter("test").add(1)
+        with signals.tracer.start_as_current_span("test"):
             get_logger("renamarr.main").info("Scheduled run")
     assert namespace.handlers == original
-    assert resource.call_count == int(settings.traces or settings.logs)
+    assert resource.call_count == int(
+        settings.traces or settings.logs or settings.metrics
+    )
+    assert metric_exporter.called == settings.metrics
+    assert export.call_count == int(settings.metrics)
+    if settings.metrics:
+        [batch] = export.call_args.args[0].resource_metrics
+        assert batch.resource is resource.spy_return
     assert log_exporter.called == settings.logs
     assert span_exporter.called == settings.traces
     assert len(logs.get_finished_logs()) == int(settings.logs)
@@ -58,7 +75,23 @@ def test_lifetime_and_signal_isolation(
         assert span.context and event.log_record.trace_id == span.context.trace_id
 
 
-def test_invalid_exporter_configuration_cleans_up_both_providers(
+@pytest.mark.parametrize(
+    "setting", ["OTEL_METRIC_EXPORT_INTERVAL", "OTEL_METRICS_EXEMPLAR_FILTER"]
+)
+def test_invalid_metric_settings_close_exporter(
+    setting: str, mocker: MockerFixture
+) -> None:
+    mocker.patch.dict(os.environ, {setting: "-1"})
+    shutdown = mocker.spy(configuration.OTLPMetricExporter, "shutdown")
+    with (
+        pytest.raises(SystemExit, match="Unable to initialize OTLP"),
+        telemetry(TelemetrySettings(metrics=True)),
+    ):
+        pytest.fail("Invalid metric settings should prevent startup")
+    shutdown.assert_called_once()
+
+
+def test_invalid_exporter_configuration_cleans_up_all_providers(
     mocker: MockerFixture,
 ) -> None:
     mocker.patch.object(
@@ -70,11 +103,11 @@ def test_invalid_exporter_configuration_cleans_up_both_providers(
     stop = mocker.spy(configuration, "_shutdown")
     with (
         pytest.raises(SystemExit, match="Unable to initialize OTLP") as error,
-        telemetry(TelemetrySettings(True, True)),
+        telemetry(TelemetrySettings(True, True, metrics=True)),
     ):
         pytest.fail("Invalid exporter should prevent startup")
     assert "private" not in str(error.value)
-    assert stop.call_count == 2
+    assert stop.call_count == 3
 
 
 def test_sdk_warnings_do_not_echo_invalid_configuration(

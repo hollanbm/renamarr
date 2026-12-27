@@ -11,7 +11,6 @@ from typing import NoReturn, Protocol
 import schedule
 from dotenv import load_dotenv
 from opentelemetry.context import Context
-from opentelemetry.trace import Tracer
 from pyconfigparser import ConfigError, ConfigFileNotFoundError, configparser
 from schema import SchemaError
 from structlog.contextvars import bound_contextvars
@@ -24,7 +23,7 @@ from renamarr.healthcheck.health_reporter import HealthReporter
 from renamarr.logging_config import LoggingConfigurator
 from renamarr.models.command import CommandPollingSettings
 from renamarr.renamarr import Renamarr
-from renamarr.telemetry.configuration import TelemetrySettings, telemetry
+from renamarr.telemetry.configuration import Telemetry, TelemetrySettings, telemetry
 from renamarr.telemetry.fields import arr_api_key, redact
 from renamarr.telemetry.http import arr_destination
 from renamarr.telemetry.tracing import mark_exception, record_scan
@@ -91,7 +90,7 @@ class Main:
         self._logging_configurator = LoggingConfigurator()
         self._settings = TelemetrySettings.from_environment()
         self._logging_configurator.configure_stdout(correlate=self._settings.traces)
-        self._tracer: Tracer
+        self._telemetry: Telemetry
 
     def __renamarr_job(self, service: ArrService, config: _ArrInstanceConfig) -> None:
         with (
@@ -99,7 +98,7 @@ class Main:
             bound_contextvars(service=service.value, instance=config.name),
             arr_destination.set(config.url),
             arr_api_key.set(config.api_key),
-            self._tracer.start_as_current_span(
+            self._telemetry.tracer.start_as_current_span(
                 "renamarr.scan",
                 context=Context(),
                 attributes={
@@ -125,7 +124,7 @@ class Main:
                         analyze_files=config.renamarr.analyze_files,
                         rename_folders=config.renamarr.rename_folders,
                         command_polling=config.renamarr.command_polling,
-                        tracer=self._tracer,
+                        tracer=self._telemetry.tracer,
                         full_trace=self._settings.full_trace,
                         disabled_instrumentations=self._settings.disabled_instrumentations,
                     ).scan()
@@ -155,8 +154,7 @@ class Main:
 
     def start(self) -> None:
         """Run one-shot or scheduled jobs within the telemetry lifetime."""
-        with telemetry(self._settings) as tracer:
-            self._tracer = tracer
+        with telemetry(self._settings) as self._telemetry:
             self._start()
 
     def _start(self) -> None:
