@@ -5,6 +5,7 @@ Run the commands below from the repository root. You can run the tests and work 
 | Goal                                                        | Guide                                             |
 | ----------------------------------------------------------- | ------------------------------------------------- |
 | Configure a development instance or build a container image | [Running locally](running-locally.md)             |
+| Check changes to spans, logs and metrics                    | [Reviewing telemetry](reviewing-telemetry.md)     |
 | Edit pages, navigation and examples                         | [Writing documentation](writing-documentation.md) |
 | Run browser tests or review screenshot changes              | [Testing the site](testing-the-site.md)           |
 
