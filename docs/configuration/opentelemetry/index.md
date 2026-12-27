@@ -48,7 +48,7 @@ environment:
   OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://alloy:4318/v1/metrics
 ```
 
-Set `OTEL_METRICS_EXPORTER: none` to turn metrics off even with a metrics endpoint configured. Trace sampling, trace exclusions and disabled tracing features leave metrics unchanged. Every metric includes the Arr service and configured instance name. Choose non-sensitive names. Metric labels omit media details, IDs, URLs and error messages.
+Set `OTEL_METRICS_EXPORTER: none` to turn metrics off even with a metrics endpoint configured. Trace sampling, trace exclusions and disabled tracing features leave metrics unchanged. Every metric includes the Arr service and the configured instance name (`renamarr.instance`). Metric labels omit media details, IDs, URLs and error messages unless you include them in the instance name. Choose a non-sensitive name because Renamarr redacts only the active Arr API key and URL credentials.
 
 Use the [workflow metric reference](reference.md#workflow-metrics) to distinguish proposals from completed work. For example, a dry run can propose eight files for one series. A live run counts one successful series and eight verified files only if the follow-up preview finds no pending changes.
 
