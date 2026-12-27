@@ -21,6 +21,8 @@ def release_tags(latest: str, published: list[str]) -> list[str]:
     }
     if latest not in tags:
         raise ValueError("Latest release missing from eligible documentation tags")
+    # GitHub's latest release can have a lower version than another published
+    # tag. Only the archive entries follow numeric version order.
     tags.remove(latest)
     return [latest, *sorted(tags, key=_version, reverse=True)]
 
@@ -36,6 +38,8 @@ def checkouts(tags: list[str]) -> Generator[dict[str, Path]]:
                 ["git", "worktree", "add", "--detach", path, f"refs/tags/{tag}"],
                 check=True,
             )
+            # Register cleanup immediately so a later checkout failure still
+            # removes this worktree from Git before the temporary directory goes away.
             cleanup.callback(
                 subprocess.run, ["git", "worktree", "remove", path], check=True
             )

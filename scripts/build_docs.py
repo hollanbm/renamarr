@@ -87,6 +87,8 @@ def _build(edition: Edition, editions: list[Edition]) -> None:
     project = config["project"]
     project["site_url"] = f"https://hollanbm.github.io{ROOT}{edition.path}"
     project["site_dir"] = f"site/{edition.channel}"
+    # Resolve the current theme before Zensical switches to the tag's worktree.
+    # Archived guides keep their original content and share the version picker.
     project["theme"]["custom_dir"] = str(Path("overrides").resolve())
     project["extra"] = {
         "channel": edition.channel,
@@ -117,6 +119,8 @@ def _build(edition: Edition, editions: list[Edition]) -> None:
         if edition.image:
             _write_examples(source / "example", tmp, edition.image)
             snippets = project["markdown_extensions"]["pymdownx"]["snippets"]
+            # Prefer Compose files with this edition's image tag. Other snippets
+            # still come from the checkout's original example directory.
             snippets["base_path"].insert(0, tmp.name)
         tomli_w.dump(config, temporary_config)
         temporary_config.flush()
@@ -157,6 +161,8 @@ def main() -> None:
             Edition("archive", sources[tag], f"archive/{tag}/", tag, tag)
             for tag in tags[1:]
         ]
+        # The picker links to the first edition as latest. The archive index
+        # skips both live channels and lists the remaining editions by tag.
         editions = [release, preview, *archives]
         for edition in editions:
             if args.channel in ("pages", edition.channel):
