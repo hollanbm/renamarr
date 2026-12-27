@@ -1,6 +1,6 @@
 file_format: definition_manifest/2.0
 schema_url: https://github.com/hollanbm/renamarr/otel/semantic-conventions/0.1.0
-description: Renamarr scan traces and OTLP log attributes.
+description: Renamarr scan traces, OTLP log attributes and workflow metric definitions.
 stability: development
 
 dependencies:
