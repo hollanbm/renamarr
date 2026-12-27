@@ -14,13 +14,13 @@ from renamarr.models.command import CommandPollingSettings
 from renamarr.models.media import FileRenameCandidate, FolderRenameBatch, MediaItem
 from renamarr.models.scan import ScanFailure, ScanPhase, ScanResult, WorkSummary
 from renamarr.protocols import ArrAdapter
+from renamarr.telemetry.metrics import NOOP_METRICS, ScanMetrics
 from renamarr.telemetry.tracing import (
     batch_context,
     command_span,
     item_span,
     mark_exception,
     phase_span,
-    record_work,
     set_outcome,
 )
 
@@ -70,6 +70,7 @@ class Renamarr:
         *,
         dry_run: bool = False,
         tracer: Tracer = _NOOP_TRACER,
+        metrics: ScanMetrics = NOOP_METRICS,
         full_trace: bool = False,
         disabled_instrumentations: frozenset[str] = frozenset(),
     ) -> None:
@@ -80,6 +81,7 @@ class Renamarr:
         self.rename_folders = rename_folders
         self.command_polling = command_polling
         self._tracer = tracer
+        self._metrics = metrics
         self._item_tracer = (
             tracer
             if full_trace and "renamarr_items" not in disabled_instrumentations
@@ -97,19 +99,20 @@ class Renamarr:
             else:
                 logger.info("Starting Renamarr")
             failures: list[ScanFailure] = []
-            with phase_span(self._tracer, ScanPhase.ANALYSIS) as span:
+            with phase_span(self._tracer, ScanPhase.ANALYSIS, self._metrics) as phase:
                 analysis_outcome, analysis_error = self._analyze_media()
-                set_outcome(span, analysis_outcome.value)
+                phase.finish(analysis_outcome.value)
 
             try:
-                with phase_span(self._tracer, ScanPhase.DISCOVERY) as span:
+                with phase_span(
+                    self._tracer, ScanPhase.DISCOVERY, self._metrics
+                ) as phase:
                     items = sorted(
                         self.adapter.list_media_items(), key=lambda item: item.title
                     )
-                    span.set_attribute("renamarr.items_found", len(items))
+                    phase.record_discovery(len(items))
                     if not items:
                         raise ArrOperationError("Media library is empty")
-                    set_outcome(span, "success")
             except ArrOperationError as error:
                 analysis = self._summarize_analysis(
                     analysis_outcome, analysis_error, (), failures
@@ -122,10 +125,14 @@ class Renamarr:
             analysis = self._summarize_analysis(
                 analysis_outcome, analysis_error, items, failures
             )
-            with phase_span(self._tracer, ScanPhase.FILE_RENAMES) as span:
+            with phase_span(
+                self._tracer, ScanPhase.FILE_RENAMES, self._metrics
+            ) as phase:
                 file_renames = self._rename_files(items, failures)
-                record_work(span, ScanPhase.FILE_RENAMES, file_renames)
-            with phase_span(self._tracer, ScanPhase.FOLDER_RENAMES) as span:
+                phase.record_work(file_renames)
+            with phase_span(
+                self._tracer, ScanPhase.FOLDER_RENAMES, self._metrics
+            ) as phase:
                 if file_renames.failed > 0:
                     logger.warning(
                         "Skipping folder renames because file renames failed"
@@ -133,7 +140,7 @@ class Renamarr:
                     folder_renames = WorkSummary(skipped=len(items))
                 else:
                     folder_renames = self._rename_folders(items, failures)
-                record_work(span, ScanPhase.FOLDER_RENAMES, folder_renames)
+                phase.record_work(folder_renames)
             return self._finish_scan(
                 len(items), analysis, file_renames, folder_renames, failures
             )
@@ -278,6 +285,7 @@ class Renamarr:
 
                     set_outcome(span, "success")
                     outcomes[item_id] = _WorkOutcome.SUCCEEDED
+                    self._metrics.record_verified_files(candidate.file_ids)
                     logger.info(
                         "File rename completed successfully",
                         item=item.title,

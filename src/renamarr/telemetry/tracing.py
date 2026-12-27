@@ -1,5 +1,7 @@
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
+from time import perf_counter
 from typing import Literal
 
 from opentelemetry.trace import Span, StatusCode, Tracer
@@ -9,6 +11,7 @@ from renamarr.models.scan import ScanPhase, ScanResult, WorkSummary
 from renamarr.telemetry.fields import TraceValues, operation_attributes, redact
 from renamarr.telemetry.http import server_attributes, summarize_http
 from renamarr.telemetry.logging import operational_attributes
+from renamarr.telemetry.metrics import NOOP_METRICS, ScanMetrics
 
 
 def set_outcome(span: Span, outcome: str) -> None:
@@ -30,8 +33,38 @@ def mark_exception(span: Span, error: Exception) -> None:
     set_outcome(span, "failed")
 
 
+@dataclass(slots=True)
+class Phase:
+    """Share one phase result between tracing and metrics."""
+
+    name: ScanPhase
+    span: Span
+    metrics: ScanMetrics
+    outcome: str = "failed"
+
+    def finish(self, outcome: str) -> None:
+        """Share a known outcome with the span even when metrics are disabled."""
+        self.outcome = outcome
+        set_outcome(self.span, outcome)
+
+    def record_discovery(self, count: int) -> None:
+        """Record an empty library on the span without adding a counter point."""
+        self.span.set_attribute("renamarr.items_found", count)
+        if count:
+            self.metrics.record_discovery(count)
+            self.finish("success")
+
+    def record_work(self, summary: WorkSummary) -> None:
+        """Record rename totals, including partial failures and skipped work."""
+        self.span.set_attributes(operational_attributes(summary.counters(self.name)))
+        self.metrics.record_renames(self.name, summary)
+        self.finish(summary.outcome)
+
+
 @contextmanager
-def phase_span(tracer: Tracer, phase: ScanPhase) -> Generator[Span]:
+def phase_span(
+    tracer: Tracer, phase: ScanPhase, metrics: ScanMetrics = NOOP_METRICS
+) -> Generator[Phase]:
     """Measure one scan phase without recording raw exceptions."""
     with (
         operation_span(
@@ -39,7 +72,12 @@ def phase_span(tracer: Tracer, phase: ScanPhase) -> Generator[Span]:
         ) as span,
         summarize_http(span),
     ):
-        yield span
+        result = Phase(phase, span, metrics)
+        started_at = perf_counter()
+        try:
+            yield result
+        finally:
+            metrics.record_phase(phase, perf_counter() - started_at, result.outcome)
 
 
 @contextmanager
@@ -115,19 +153,6 @@ def operation_span(
         except Exception as error:
             mark_exception(span, error)
             raise
-
-
-def record_work(span: Span, phase: ScanPhase, summary: WorkSummary) -> None:
-    """Record per-phase counts, including partial failures and skipped work."""
-    span.set_attributes(operational_attributes(summary.counters(phase)))
-    if summary.failed:
-        set_outcome(span, "failed")
-    elif summary.planned:
-        set_outcome(span, "planned")
-    elif summary.success:
-        set_outcome(span, "success")
-    else:
-        set_outcome(span, "skipped")
 
 
 def record_scan(span: Span, result: ScanResult) -> None:
