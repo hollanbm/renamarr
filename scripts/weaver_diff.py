@@ -32,6 +32,7 @@ class Matcher(TypedDict):
 
 
 def _fields(registry: Path) -> Fields:
+    """Generate field metadata for a registry with Weaver's review template."""
     # Weaver's diff reports names and deprecations but omits changes within a signal.
     with TemporaryDirectory() as output:
         subprocess.run(
@@ -55,6 +56,11 @@ def _fields(registry: Path) -> Fields:
 
 
 def _field_changes(before: Fields, after: Fields) -> tuple[list[str], list[str]]:
+    """Split field changes on shared signals into additions and review items.
+
+    Returns:
+        Optional log field additions followed by changes that require review.
+    """
     additions, review = [], []
     # Weaver already reports whole signals added or removed. For shared signals,
     # compare the union of fields so a label disappearing from one side is visible.
@@ -78,6 +84,7 @@ def _field_changes(before: Fields, after: Fields) -> tuple[list[str], list[str]]
 
 
 def _enforced_groups(matcher: Matcher) -> set[str]:
+    """Return strict groups and the resource group checked by the replay script."""
     groups = set(matcher.get("strict_attribute_groups", []))
     # The live checker verifies presence for this specific ordinary resource binding.
     if (matcher["id"], matcher["sample_type"], matcher.get("attribute_groups")) == (
@@ -92,6 +99,10 @@ def _enforced_groups(matcher: Matcher) -> set[str]:
 def _bindings(
     config: Path, fields: Fields
 ) -> dict[tuple[str, str, str, str], set[str]]:
+    """Index required attributes by matcher ID, sample type, predicate and group.
+
+    A missing config produces an empty index.
+    """
     if not config.is_file():
         return {}
     matchers: list[Matcher] = (
@@ -116,6 +127,7 @@ def _bindings(
 def _validator_changes(
     baseline_config: Path, before: Fields, after: Fields
 ) -> list[str]:
+    """Report newly required attributes for each current matcher binding."""
     previous = _bindings(baseline_config, before)
     current = _bindings(_MATCHERS, after)
     return [
@@ -130,6 +142,7 @@ def _validator_changes(
 
 
 def _compare(baseline: Path) -> str:
+    """Render a Markdown review of registry and validator changes since the baseline."""
     report = subprocess.check_output(
         [
             "weaver",
@@ -185,10 +198,12 @@ def _compare(baseline: Path) -> str:
 
 
 def _rows(entries: list[str]) -> str:
+    """Sort, sanitize and indent the entries as a Markdown code block."""
     return indent("\n".join(sorted(map(one_line, entries))), "    ")
 
 
 def _summary(base: str) -> str:
+    """Compare against a Git revision or report that it has no telemetry registry."""
     # An empty listing means the registry is absent at this commit. Let Git
     # fail if the checkout is too shallow to contain the base commit itself.
     paths = (
@@ -212,6 +227,13 @@ def _summary(base: str) -> str:
 
 
 def _main() -> None:
+    """Print the comparison and append Markdown to the configured GitHub summary.
+
+    Reads the base revision from TELEMETRY_BASE, defaulting to origin/main.
+
+    Raises:
+        SystemExit: The comparison or report could not be completed.
+    """
     try:
         body = _summary(os.getenv("TELEMETRY_BASE", "origin/main"))
         summary = f"## Telemetry registry changes\n\n{body}"

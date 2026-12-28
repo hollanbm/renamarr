@@ -60,6 +60,7 @@ class Measurement(TypedDict):
 
 
 def _sample(row: Measurement) -> dict[str, object]:
+    """Build a Weaver metric sample from one synthetic measurement."""
     instrument = row.get(
         "instrument", "histogram" if row["name"].endswith(".duration") else "counter"
     )
@@ -92,6 +93,7 @@ def _sample(row: Measurement) -> dict[str, object]:
 
 
 def _policy_findings(node: object) -> Iterator[JsonObject]:
+    """Yield policy findings from a decoded Weaver report fragment."""
     if isinstance(node, dict):
         if node.get("type") == "PolicyFinding":
             yield node
@@ -104,6 +106,7 @@ def _policy_findings(node: object) -> Iterator[JsonObject]:
 
 
 def _finding(node: JsonObject) -> Finding:
+    """Extract the signal, finding ID and field from a policy finding."""
     signal, reason = node["signal_type"], node["id"]
     key = node.get("context", {}).get("attribute_key") or _METRIC_PROPERTIES.get(
         reason, "—"
@@ -114,6 +117,7 @@ def _finding(node: JsonObject) -> Finding:
 def _metric_controls(
     cases: dict[str, list[Measurement]], samples: list[JsonObject]
 ) -> None:
+    """Assert that each negative metric control produces its expected findings."""
     assert cases.keys() == _METRIC_CONTROLS.keys(), "Metric control names changed"
     assert len(samples) == len(cases), "Expected one sample per metric control"
     for reason, sample in zip(cases, samples, strict=True):
@@ -136,6 +140,7 @@ def _metric_controls(
 
 
 def _check_metrics() -> None:
+    """Run the synthetic metric examples and assert coverage and expected findings."""
     examples: dict[str, dict[str, list[Measurement]]] = json.loads(
         Path("otel/metric-examples.json").read_text()
     )
@@ -178,6 +183,7 @@ class Captures:
     """Collect only successful OTLP routes from the delivery tests' loopback receiver."""
 
     def __init__(self) -> None:
+        """Initialize empty batch lists for standard, excluded, metric and namespace-free replays."""
         self.standard: Batches = []
         self.excluded: Batches = []
         self.metrics: Batches = []
@@ -204,6 +210,13 @@ class Captures:
 
 
 def _request(port: int, path: str, body: bytes | None = None) -> bytes:
+    """Send a loopback request to Weaver and return the response body.
+
+    Uses GET without a body and POST with a body.
+
+    Raises:
+        RuntimeError: Weaver returned a status other than HTTP 200.
+    """
     with closing(HTTPConnection("127.0.0.1", port, timeout=15)) as connection:
         connection.request(
             "GET" if body is None else "POST",
@@ -218,6 +231,11 @@ def _request(port: int, path: str, body: bytes | None = None) -> bytes:
 
 
 def _ports(process: subprocess.Popen[bytes], log: Path) -> tuple[int, int]:
+    """Read the OTLP HTTP and admin ports from the Weaver startup log.
+
+    Raises:
+        RuntimeError: Weaver exited or the listener announcements timed out.
+    """
     deadline = time.monotonic() + 60
     while process.poll() is None and time.monotonic() < deadline:
         startup = log.read_text()
@@ -230,6 +248,7 @@ def _ports(process: subprocess.Popen[bytes], log: Path) -> tuple[int, int]:
 
 
 def _replay(batches: Batches) -> bytes:
+    """Send the batches to a fresh Weaver process and return its finalized JSON report."""
     command = ["weaver", "registry", "live-check", "--config", "otel/live-check.toml"]
     with TemporaryDirectory() as directory:
         log = Path(directory) / "startup.log"
@@ -256,6 +275,7 @@ def _replay(batches: Batches) -> bytes:
 
 
 def _mismatch(batches: Batches) -> Batches:
+    """Return a single log batch with its first dry-run flag changed to a string."""
     for route, body in batches:
         if route != "/v1/logs":
             continue
@@ -275,6 +295,7 @@ def _mismatch(batches: Batches) -> Batches:
 
 
 def _missing_service(batches: Batches) -> Batches:
+    """Return a single log batch with service.name removed from its first resource."""
     for route, body in batches:
         if route == "/v1/logs":
             request = ExportLogsServiceRequest.FromString(body)
@@ -287,6 +308,7 @@ def _missing_service(batches: Batches) -> Batches:
 
 
 def _http_error(attributes: JsonObject, value: object) -> bool:
+    """Check whether the error type agrees with the span's HTTP status attributes."""
     statuses = [attributes[key] for key in _STATUS_KEYS & attributes.keys()]
     if any(type(status) is not int or not 100 <= status <= 599 for status in statuses):
         return False
@@ -299,6 +321,7 @@ def _http_error(attributes: JsonObject, value: object) -> bool:
 def _span_exception(
     span: JsonObject, owner: str, attributes: JsonObject, node: JsonObject
 ) -> bool:
+    """Check whether a policy finding meets a documented span exception."""
     signal, reason, field = _finding(node)
     if signal != "span":
         return False
@@ -333,6 +356,7 @@ def _span_exception(
 
 
 def _span_exceptions(span: JsonObject) -> set[int]:
+    """Return the object IDs of excepted findings on an unambiguously matched span."""
     match = span["live_check_result"].get("match_info") or {}
     owner = match.get("signal")
     if (
@@ -356,6 +380,7 @@ def _span_exceptions(span: JsonObject) -> set[int]:
 
 
 def _resource_findings(resource: JsonObject, required: set[str]) -> Findings:
+    """Count missing required attributes after confirming the resource group match."""
     match = resource["live_check_result"].get("match_info") or {}
     assert {
         "matcher": _RESOURCE_GROUP,
@@ -375,6 +400,11 @@ def _assess(
     mode: Literal["standard", "control", "metrics", "resources"] = "standard",
     required_resources: set[str] | None = None,
 ) -> Findings:
+    """Replay batches, assert coverage for the chosen mode and count policy findings.
+
+    Also count missing required resource attributes when a set is supplied.
+    Finding keys include whether the finding qualifies for a span exception.
+    """
     report = json.loads(_replay(batches))
     stats = report["statistics"]
     totals = stats["total_entities_by_type"]
@@ -412,6 +442,13 @@ def _assess(
 
 
 def _report(findings: Findings, *, namespace_free: Findings | None = None) -> None:
+    """Print the report and append it to the configured GitHub summary.
+
+    Keep failures from the repeated namespace-free replay out of delivery counts.
+
+    Raises:
+        SystemExit: Either replay reports unexpected findings.
+    """
     success = [
         "All synthetic resources, spans and logs matched, including runs with exclusions.",
         "Negative control detected `type_mismatch` on `renamarr.dry_run`.",
@@ -490,6 +527,7 @@ def _report(findings: Findings, *, namespace_free: Findings | None = None) -> No
 
 
 def _main() -> None:
+    """Capture synthetic OTLP exports and validate them with Weaver and negative controls."""
     captures = Captures()
     with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
         result = pytest.main(
