@@ -8,6 +8,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from opentelemetry.attributes import BoundedAttributes
 from opentelemetry.sdk.trace import ReadableSpan, SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
+from opentelemetry.sdk.util.instrumentation import InstrumentationScope
+from opentelemetry.semconv.schemas import Schemas
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from structlog.contextvars import get_contextvars
 from urllib3 import HTTPConnectionPool, HTTPResponse
@@ -225,6 +227,7 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
     def on_end(self, span: ReadableSpan) -> None:
         """Keep the Arr host and discard raw URLs, events and status descriptions."""
         name = span.name
+        scope = span.instrumentation_scope
         if span.kind == SpanKind.CLIENT:
             call = arr_api_call.get()
             if call is None or not self._keep_request(span):
@@ -241,6 +244,13 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
             ):
                 if legacy in attributes:
                     attributes.setdefault(canonical, attributes.pop(legacy))
+            if scope and scope.name == URLLib3Instrumentor.__module__:
+                scope = InstrumentationScope(
+                    name=scope.name,
+                    version=scope.version,
+                    schema_url=Schemas.V1_21_0.value,
+                    attributes=scope.attributes,
+                )
             attributes["url.template"] = call.route
             attributes["renamarr.operation"] = call.operation
             attributes.update(server_attributes())
@@ -279,6 +289,6 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
                 status=Status(span.status.status_code),
                 start_time=span.start_time,
                 end_time=span.end_time,
-                instrumentation_scope=span.instrumentation_scope,
+                instrumentation_scope=scope,
             )
         )

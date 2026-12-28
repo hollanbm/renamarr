@@ -20,7 +20,9 @@ Renamarr skips HTTP instrumentation and its propagator settings when you disable
 
 ## Check HTTP span fields
 
-Open a request span such as `GET /api/v3/command/{id}` and check `http.request.method` for `GET` and `url.template` for the route. Renamarr exports the same HTTP field names regardless of `OTEL_SEMCONV_STABILITY_OPT_IN` and leaves your setting unchanged.
+Open a request span such as `GET /api/v3/command/{id}` and check `http.request.method` for `GET` and `url.template` for the route. In decoded OTLP, check that the urllib3 scope’s `schema_url` is `https://opentelemetry.io/schemas/1.21.0`.
+
+Renamarr exports the same HTTP field names and schema URL regardless of `OTEL_SEMCONV_STABILITY_OPT_IN` and leaves your setting unchanged.
 
 | Example result                           | `http.response.status_code` | `error.type`      |
 | ---------------------------------------- | --------------------------- | ----------------- |

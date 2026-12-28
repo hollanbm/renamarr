@@ -3,6 +3,7 @@ import os
 from collections.abc import Iterator
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from importlib.metadata import version
 from io import StringIO
 from threading import Event, Thread
 from uuid import uuid4
@@ -901,13 +902,15 @@ def test_http_response_and_transport_status(
 
     assert os.getenv(_OPT_IN) == _STARTUP_MODE
     spans = [
-        span
+        (scope, span)
         for body in receiver["/v1/traces"]
         for resource in ExportTraceServiceRequest.FromString(body).resource_spans
         for scope in resource.scope_spans
         for span in scope.spans
     ]
-    *requests, scan = spans
+    *requests, (scan_scope, scan) = spans
+    assert scan_scope.scope.name == "renamarr"
+    assert scan_scope.schema_url == ""
     assert scan.name == "renamarr.scan"
     assert {a.key: a.value.string_value for a in scan.attributes}[
         "error.type"
@@ -919,7 +922,12 @@ def test_http_response_and_transport_status(
         (200, "transport_error"),
         (None, "transport_error"),
     ]
-    for span, (status, error) in zip(requests, expected, strict=True):
+    instrumentor_version = version("opentelemetry-instrumentation-urllib3")
+    for (scope, span), (status, error) in zip(requests, expected, strict=True):
+        assert scope.schema_url == "https://opentelemetry.io/schemas/1.21.0"
+        assert scope.scope.name == "opentelemetry.instrumentation.urllib3"
+        assert scope.scope.version == instrumentor_version
+        assert not scope.scope.attributes
         assert span.name == "GET /api/v3/rename"
         assert not span.events and not span.status.message
         fields = {a.key: a.value for a in span.attributes}
