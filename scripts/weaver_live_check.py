@@ -30,7 +30,6 @@ type JsonObject = dict[str, Any]
 _METRIC_NOTICES = {"not_stable", "conditionally_required_attribute_not_present"}
 _TRACE_AND_LOG_NOTICES = _METRIC_NOTICES | {"opt_in_attribute_not_present"}
 _HTTP = "renamarr.http.client"
-_COMMAND = "renamarr.command.wait"
 _APP_ERRORS = {
     "renamarr.item": {"ArrOperationError"},
     "renamarr.scan": {"ValueError"},
@@ -322,19 +321,7 @@ def _span_exception(
 ) -> bool:
     """Check whether a policy finding meets a documented span exception."""
     signal, reason, field = _finding(node)
-    if signal != "span":
-        return False
-    http = owner == _HTTP and span["kind"] == "client"
-    if reason == "illegal_namespace" and field == "renamarr.command.id":
-        return type(attributes[field]) is int and (
-            owner == _COMMAND
-            or (
-                http
-                and attributes.get("renamarr.operation") == "command_status"
-                and attributes.get("url.template") == "/api/v3/command/{id}"
-            )
-        )
-    if reason != "undefined_enum_variant" or field != "error.type":
+    if (signal, reason, field) != ("span", "undefined_enum_variant", "error.type"):
         return False
     value = node["context"].get("attribute_value")
     if (
@@ -343,7 +330,7 @@ def _span_exception(
         or span["status"]["code"] != "error"
     ):
         return False
-    if http:
+    if owner == _HTTP and span["kind"] == "client":
         return _http_error(attributes, value)
     return (
         value in _APP_ERRORS.get(owner, set())

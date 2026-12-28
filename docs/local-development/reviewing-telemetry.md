@@ -39,14 +39,10 @@ Weaver checks each resource against the `renamarr.resource` group in `otel/seman
 
 Treat **Failure** rows as regressions. Fix the export or its definition and rerun the checks. Stability notices and absent conditional fields stay advisory because the registry includes developing signals and Weaver cannot evaluate conditions written in prose. Missing opt-in fields on spans and logs are also advisory.
 
-Exceptions require a winning, scope-qualified Weaver matcher and evidence on the owning span.
+Weaver allows one exception for `undefined_enum_variant` on `error.type`. It requires a single winning, scope-qualified matcher and an error status on the owning span.
 
-| Finding                                      | Owner and evidence                                                                                                                                                                                                                                                                            |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `illegal_namespace` on `renamarr.command.id` | The matched command wait or its matched HTTP command-status request. The latter must carry the command-status operation and route template.                                                                                                                                                   |
-| `undefined_enum_variant` on `error.type`     | A matched HTTP client error with a status string that agrees with the observed HTTP status, or `transport_error` without an HTTP error status. Application exceptions require a matched failed span and an evidenced class, such as `ArrOperationError` on an item or `ValueError` on a scan. |
-
-The delivery fixtures also exercise trace exclusions. The command attribute migration is tracked in [issue #862](https://github.com/hollanbm/renamarr/issues/862).
+- On a urllib3 client span, the status string must match `http.response.status_code` for HTTP errors. A transport failure can report `transport_error` when there is no response or when the body fails after successful headers.
+- On an application span, `renamarr.outcome` must be `failed` and the exception class must match the operation, such as `ArrOperationError` on an item or `ValueError` on a scan.
 
 ## Why Python registrations stay handwritten
 

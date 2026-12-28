@@ -122,15 +122,7 @@ def test_delivery_findings_are_counted_once_across_replays(
             _report(
                 shared_notice,
                 ("opt_in_attribute_not_present", "renamarr.instance"),
-                samples=(
-                    shared_exception,
-                    _span(
-                        "renamarr.command.wait",
-                        "illegal_namespace",
-                        "renamarr.command.id",
-                        17,
-                    ),
-                ),
+                samples=(shared_exception,),
             )
             if ci
             else _report(),
@@ -188,10 +180,6 @@ def test_delivery_findings_are_counted_once_across_replays(
         ] == [
             "| Exception | <code>span</code> | <code>undefined_enum_variant</code> | <code>error.type</code> | 1 |"
         ]
-        assert (
-            "Exception | <code>span</code> | <code>illegal_namespace</code> | <code>renamarr.command.id</code>"
-            in unescape(output)
-        )
         assert "renamarr.failure_reason" in unescape(output)
         assert "<details>" in output
     else:
@@ -408,7 +396,7 @@ def _span(
                 "url.template": "/api/v3/command/{id}",
                 "renamarr.operation": "command_status",
             },
-            True,
+            False,
         ),
         (
             "renamarr.http.client",
@@ -424,6 +412,14 @@ def _span(
             "renamarr.command.id",
             17,
             {"url.template": "/api/v3/rename", "renamarr.operation": "command_status"},
+            False,
+        ),
+        (
+            "renamarr.command.wait",
+            "illegal_namespace",
+            "renamarr.command.id",
+            17,
+            {},
             False,
         ),
         (

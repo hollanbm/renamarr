@@ -24,7 +24,7 @@ Wait for an Arr command, including status requests and sleep intervals.
 
 **Internal span name** `renamarr.command.wait`
 
-- **Opt in** `error.type`, `exception.message`, `renamarr.batch.description`, `renamarr.batch.file_count`, `renamarr.batch.file_ids`, `renamarr.batch.item_count`, `renamarr.batch.item_ids`, `renamarr.batch.root`, `renamarr.command`, `renamarr.command.id`, `renamarr.failure_reason`, `renamarr.poll_attempts`
+- **Opt in** `error.type`, `exception.message`, `renamarr.batch.description`, `renamarr.batch.file_count`, `renamarr.batch.file_ids`, `renamarr.batch.item_count`, `renamarr.batch.item_ids`, `renamarr.batch.root`, `renamarr.command`, `renamarr.command_id`, `renamarr.failure_reason`, `renamarr.poll_attempts`
 - **Required** `renamarr.outcome`
 
 ### renamarr.discovery
@@ -66,7 +66,7 @@ One retained Arr request named by method and route template.
 
 **Client span name** `{http.request.method} {url.template}`
 
-- **Opt in** `error.type`, `exception.message`, `http.request.body.size`, `http.request.header.content_type`, `http.request.method`, `http.response.body.size`, `http.response.header.content_type`, `http.response.status_code`, `network.protocol.version`, `renamarr.batch.description`, `renamarr.batch.file_count`, `renamarr.batch.file_ids`, `renamarr.batch.item_count`, `renamarr.batch.item_ids`, `renamarr.batch.root`, `renamarr.command`, `renamarr.command.id`, `renamarr.instance`, `renamarr.media.id`, `renamarr.media.path`, `renamarr.media.title`, `server.address`, `server.port`, `url.path`, `url.query`, `url.scheme`, `user_agent.original`
+- **Opt in** `error.type`, `exception.message`, `http.request.body.size`, `http.request.header.content_type`, `http.request.method`, `http.response.body.size`, `http.response.header.content_type`, `http.response.status_code`, `network.protocol.version`, `renamarr.batch.description`, `renamarr.batch.file_count`, `renamarr.batch.file_ids`, `renamarr.batch.item_count`, `renamarr.batch.item_ids`, `renamarr.batch.root`, `renamarr.command`, `renamarr.command_id`, `renamarr.instance`, `renamarr.media.id`, `renamarr.media.path`, `renamarr.media.title`, `server.address`, `server.port`, `url.path`, `url.query`, `url.scheme`, `user_agent.original`
 - **Required** `renamarr.operation`, `renamarr.service`, `url.template`
 
 ### renamarr.item
@@ -235,7 +235,7 @@ Enum lists show the values defined in the registry. OpenTelemetry conventions ca
 - `renamarr.batch.item_ids` (`int[]`) Movie or series identifiers in the batch.
 - `renamarr.batch.root` (`string`) Root directory of a folder batch.
 - `renamarr.command` (`string`) Kind of Arr command being polled. Values include `analysis`, `file_rename`, `folder_move`, `folder_rescan`.
-- `renamarr.command.id` (`int`) Identifier assigned by the Arr instance.
+- `renamarr.command_id` (`int`) Identifier assigned by the Arr instance.
 - `renamarr.dry_run` (`boolean`) Whether the scan previews changes without writing them.
 - `renamarr.failure_count` (`int`) Failures recorded during the scan. A batch failure can affect several items.
 - `renamarr.failure_reason` (`string`) Reason the command wait failed. Values include `lookup_failed`, `timeout`, `unsuccessful`.

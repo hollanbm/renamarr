@@ -555,6 +555,10 @@ def test_rejected_export_preserves_configuration_exit(
         ("full", "", ""),
         ("full", "renamarr_items,renamarr_polling", ""),
         ("full", "urllib3", ""),
+        ("full", "", "ids"),
+        ("full", "", "commands"),
+        ("full", "", "http"),
+        ("full", "", "errors"),
         (
             "full",
             "",
@@ -627,8 +631,55 @@ def test_generated_arr_clients_export_only_safe_http_spans(
     }
     assert len(requests) == 10
     clients = [s for s in spans.values() if s.kind == s.SPAN_KIND_CLIENT]
+    waits = [s for s in spans.values() if s.name == "renamarr.command.wait"]
+    polls = [s for s in clients if s.name == "GET /api/v3/command/{id}"]
+    assert len(waits) == (0 if "renamarr_polling" in disabled else 2)
+    assert len(polls) == (2 if detail == "full" and disabled != "urllib3" else 0)
+    groups = set(exclude.split(","))
+    for span in spans.values():
+        fields = {a.key: a.value for a in span.attributes}
+        assert "renamarr.command.id" not in fields
+        if span.name in {"renamarr.command.wait", "GET /api/v3/command/{id}"}:
+            if groups & {"ids", "commands"}:
+                assert "renamarr.command_id" not in fields
+            else:
+                assert fields["renamarr.command_id"].int_value == 731
+            if "commands" in groups:
+                assert "renamarr.command" not in fields
+                assert "renamarr.poll_attempts" not in fields
+            else:
+                assert fields["renamarr.command"].string_value == "analysis"
+                if span.name == "renamarr.command.wait":
+                    assert fields["renamarr.poll_attempts"].int_value == 1
+        else:
+            assert "renamarr.command_id" not in fields
     if exclude:
         assert len(clients) == 10
+        for span in clients:
+            fields = {a.key: a.value for a in span.attributes}
+            method, template = span.name.split()
+            assert fields["http.request.method"].string_value == method
+            assert fields["url.template"].string_value == template
+            failed = (
+                template.endswith("/rename")
+                and fields["renamarr.service"].string_value == "sonarr"
+            )
+            assert fields["http.response.status_code"].int_value == (
+                400 if failed else 200
+            )
+            assert ("error.type" in fields) == (failed and "errors" not in groups)
+            assert "exception.message" not in fields
+            assert ("url.path" in fields) == groups.isdisjoint(
+                {"ids", "commands", "http", "paths"}
+            )
+            assert ("url.scheme" in fields) == ("http" not in groups)
+            if template.endswith("/rename"):
+                assert ("url.query" in fields) == groups.isdisjoint(
+                    {"ids", "http", "query"}
+                )
+                assert ("renamarr.media.id" in fields) == ("ids" not in groups)
+        if "," not in exclude:
+            return
         assert any(span.name == "renamarr.item" for span in spans.values())
         for span in spans.values():
             fields = {a.key for a in span.attributes}
@@ -640,7 +691,7 @@ def test_generated_arr_clients_export_only_safe_http_spans(
                     "error.type",
                     "exception.message",
                     "renamarr.command",
-                    "renamarr.command.id",
+                    "renamarr.command_id",
                     "renamarr.poll_attempts",
                     "renamarr.media.title",
                     "renamarr.media.path",
@@ -688,9 +739,6 @@ def test_generated_arr_clients_export_only_safe_http_spans(
         return
     if detail == "compact":
         assert not any(s.name == "renamarr.item" for s in spans.values())
-        assert (
-            len([s for s in spans.values() if s.name == "renamarr.command.wait"]) == 2
-        )
         assert sorted(s.name for s in clients) == [
             "GET /api/v3/rename",
             "POST /api/v3/command",
@@ -779,7 +827,7 @@ def test_generated_arr_clients_export_only_safe_http_spans(
             "renamarr.operation",
             "renamarr.media.id",
             "renamarr.command",
-            "renamarr.command.id",
+            "renamarr.command_id",
             "renamarr.media.title",
             "renamarr.media.path",
             "http.request.method",
@@ -794,7 +842,6 @@ def test_generated_arr_clients_export_only_safe_http_spans(
             assert fields["error.type"].string_value == "400"
             assert fields["exception.message"].string_value == "Bad Request"
         if path.endswith("/731") and not disabled:
-            assert fields["renamarr.command.id"].int_value == 731
             assert parent.name == "renamarr.command.wait"
         elif "/rename" in path:
             assert parent.name == (

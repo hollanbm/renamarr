@@ -13,7 +13,7 @@ _GROUPS = {
     "paths": {"renamarr.media.path", "renamarr.batch.root", "url.path"},
     "ids": {
         "renamarr.media.id",
-        "renamarr.command.id",
+        "renamarr.command_id",
         "renamarr.batch.item_ids",
         "renamarr.batch.file_ids",
         "url.path",
@@ -31,7 +31,7 @@ _GROUPS = {
     },
     "commands": {
         "renamarr.command",
-        "renamarr.command.id",
+        "renamarr.command_id",
         "renamarr.poll_attempts",
         "url.path",
     },
