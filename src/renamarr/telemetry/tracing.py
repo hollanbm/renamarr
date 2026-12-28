@@ -131,7 +131,7 @@ def command_span(
     fields: TraceValues = {
         **(operation_attributes.get() or {}),
         "renamarr.command": command,
-        "renamarr.command.id": command_id,
+        "renamarr.command_id": command_id,
     }
     with (
         operation_attributes.set(fields),

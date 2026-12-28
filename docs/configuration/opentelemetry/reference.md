@@ -24,7 +24,7 @@ Wait for an Arr command, including status requests and sleep intervals.
 
 **Internal span name** `renamarr.command.wait`
 
-- **Opt in** `error.type`, `exception.message`, `renamarr.batch.description`, `renamarr.batch.file_count`, `renamarr.batch.file_ids`, `renamarr.batch.item_count`, `renamarr.batch.item_ids`, `renamarr.batch.root`, `renamarr.command`, `renamarr.command.id`, `renamarr.failure_reason`, `renamarr.poll_attempts`
+- **Opt in** `error.type`, `exception.message`, `renamarr.batch.description`, `renamarr.batch.file_count`, `renamarr.batch.file_ids`, `renamarr.batch.item_count`, `renamarr.batch.item_ids`, `renamarr.batch.root`, `renamarr.command`, `renamarr.command_id`, `renamarr.failure_reason`, `renamarr.poll_attempts`
 - **Required** `renamarr.outcome`
 
 ### renamarr.discovery
@@ -64,9 +64,9 @@ Preview folder changes and track moves and rescans.
 
 One retained Arr request named by method and route template.
 
-**Client span name** `{http.request.method} {url.template}` or `{http.method} {url.template}`
+**Client span name** `{http.request.method} {url.template}`
 
-- **Opt in** `error.type`, `exception.message`, `http.method`, `http.request.body.size`, `http.request.header.content_type`, `http.request.method`, `http.response.body.size`, `http.response.header.content_type`, `http.response.status_code`, `http.status_code`, `network.protocol.version`, `renamarr.batch.description`, `renamarr.batch.file_count`, `renamarr.batch.file_ids`, `renamarr.batch.item_count`, `renamarr.batch.item_ids`, `renamarr.batch.root`, `renamarr.command`, `renamarr.command.id`, `renamarr.instance`, `renamarr.media.id`, `renamarr.media.path`, `renamarr.media.title`, `server.address`, `server.port`, `url.path`, `url.query`, `url.scheme`, `user_agent.original`
+- **Opt in** `error.type`, `exception.message`, `http.request.body.size`, `http.request.header.content_type`, `http.request.method`, `http.response.body.size`, `http.response.header.content_type`, `http.response.status_code`, `network.protocol.version`, `renamarr.batch.description`, `renamarr.batch.file_count`, `renamarr.batch.file_ids`, `renamarr.batch.item_count`, `renamarr.batch.item_ids`, `renamarr.batch.root`, `renamarr.command`, `renamarr.command_id`, `renamarr.instance`, `renamarr.media.id`, `renamarr.media.path`, `renamarr.media.title`, `server.address`, `server.port`, `url.path`, `url.query`, `url.scheme`, `user_agent.original`
 - **Required** `renamarr.operation`, `renamarr.service`, `url.template`
 
 ### renamarr.item
@@ -217,14 +217,12 @@ Enum lists show the values defined in the registry. OpenTelemetry conventions ca
 
 - `error.type` (`string`) Describes a class of error the operation ended with. Values include `_OTHER`.
 - `exception.message` (`string`) The exception message.
-- `http.method` (`string`) Deprecated, use `http.request.method` instead.
 - `http.request.body.size` (`int`) The size of the request payload body in bytes. This is the number of bytes transferred excluding headers and is often, but not always, present as the [Content-Length](https://www.rfc-editor.org/rfc/rfc9110.html#field.content-length) header. For requests using transport encoding, this should be the compressed size.
 - `http.request.header.content_type` (`string`) Content-Type of the Arr request. Renamarr exports a single string under content_type. OpenTelemetry uses content-type with a string array.
 - `http.request.method` (`string`) HTTP request method. Values include `_OTHER`, `CONNECT`, `DELETE`, `GET`, `HEAD`, `OPTIONS`, `PATCH`, `POST`, `PUT`, `QUERY`, `TRACE`.
 - `http.response.body.size` (`int`) The size of the response payload body in bytes. This is the number of bytes transferred excluding headers and is often, but not always, present as the [Content-Length](https://www.rfc-editor.org/rfc/rfc9110.html#field.content-length) header. For requests using transport encoding, this should be the compressed size.
 - `http.response.header.content_type` (`string`) Content-Type of the Arr response. Renamarr exports a single string under content_type. OpenTelemetry uses content-type with a string array.
 - `http.response.status_code` (`int`) [HTTP response status code](https://tools.ietf.org/html/rfc7231#section-6).
-- `http.status_code` (`int`) Deprecated, use `http.response.status_code` instead.
 - `network.protocol.version` (`string`) The actual version of the protocol used for network communication.
 - `renamarr.analysis.failed` (`int`) Media items affected by failed analysis.
 - `renamarr.analysis.planned` (`int`) Planned analysis count. Always zero because dry runs skip analysis.
@@ -237,7 +235,7 @@ Enum lists show the values defined in the registry. OpenTelemetry conventions ca
 - `renamarr.batch.item_ids` (`int[]`) Movie or series identifiers in the batch.
 - `renamarr.batch.root` (`string`) Root directory of a folder batch.
 - `renamarr.command` (`string`) Kind of Arr command being polled. Values include `analysis`, `file_rename`, `folder_move`, `folder_rescan`.
-- `renamarr.command.id` (`int`) Identifier assigned by the Arr instance.
+- `renamarr.command_id` (`int`) Identifier assigned by the Arr instance.
 - `renamarr.dry_run` (`boolean`) Whether the scan previews changes without writing them.
 - `renamarr.failure_count` (`int`) Failures recorded during the scan. A batch failure can affect several items.
 - `renamarr.failure_reason` (`string`) Reason the command wait failed. Values include `lookup_failed`, `timeout`, `unsuccessful`.

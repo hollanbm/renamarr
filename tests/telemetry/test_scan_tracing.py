@@ -180,7 +180,7 @@ def test_item_operations_and_batch_parentage(
         zip(waits, ("file_rename", "folder_move", "folder_rescan"), strict=True), 1
     ):
         assert wait.attributes and wait.attributes["renamarr.command"] == command
-        assert wait.attributes["renamarr.command.id"] == command_id
+        assert wait.attributes["renamarr.command_id"] == command_id
         assert wait.attributes["renamarr.poll_attempts"] == 1
         assert wait.attributes["renamarr.outcome"] == "success"
         assert wait.attributes["renamarr.batch.item_ids"] == (1,)
@@ -257,7 +257,7 @@ def test_analysis_wait_includes_all_status_attempts(
     assert analysis.attributes
     assert not wait.events and not wait.status.description
     assert wait.attributes and wait.attributes["renamarr.command"] == "analysis"
-    assert wait.attributes["renamarr.command.id"] == 42
+    assert wait.attributes["renamarr.command_id"] == 42
     assert (
         wait.attributes["renamarr.poll_attempts"]
         == adapter.get_command_status.call_count

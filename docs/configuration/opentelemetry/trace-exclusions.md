@@ -34,7 +34,7 @@ environment:
   RENAMARR_TRACE_EXCLUDE: titles,paths,ids
 ```
 
-For example, a poll still shows `GET /api/v3/command/{id}` and its status code. The `ids` exclusion removes the actual request path, query string and `renamarr.command.id`. The wait span still shows the poll count.
+For example, a poll still shows `GET /api/v3/command/{id}` and its status code. The `ids` exclusion removes the actual request path, query string and `renamarr.command_id`. The wait span still shows the poll count.
 
 ## Field categories
 
@@ -62,7 +62,7 @@ Exclusions preserve span names, trace and span IDs, outcomes, HTTP methods, stat
 **Arr API keys are always excluded.** Renamarr removes API key query parameters and redacts the active key from text fields. Exported spans omit raw request and response bodies, complete headers, URL credentials and stack traces.
 
 - **Media.** Item spans and their HTTP requests carry `renamarr.media.title`, `renamarr.media.path`, and `renamarr.media.id`. The path is the current movie or series folder. Compact traces retain these fields on slow or failed item requests.
-- **Batches and commands.** Submissions, waits, and status requests share `renamarr.batch.*` fields for the affected items and files. Command waits and polls also include `renamarr.command.id`.
+- **Batches and commands.** Submissions, waits, and status requests share `renamarr.batch.*` fields for the affected items and files. Command waits and polls share the command kind (`renamarr.command`) and the integer ID assigned by the Arr instance (`renamarr.command_id`). Command metrics use only the kind to identify the command.
 - **HTTP.** Item and HTTP spans identify the configured host in `server.address`. HTTP spans include `server.port`, `url.scheme`, `url.path`, and `url.query` when available. For example, a poll can have the route template `/api/v3/command/{id}` and the actual path `/api/v3/command/42`. Body sizes describe byte counts only.
 - **Errors.** Failed operations can include `error.type` and `exception.message`. For Arr API failures, Renamarr uses the response reason when available.
 

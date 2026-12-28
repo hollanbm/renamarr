@@ -207,7 +207,7 @@ attributes:
           stability: beta
     brief: Kind of Arr command being polled.
     stability: beta
-  - key: renamarr.command.id
+  - key: renamarr.command_id
     type: int
     brief: Identifier assigned by the Arr instance.
     stability: beta

@@ -79,7 +79,7 @@ attribute_groups:
     attributes:
       - ref: renamarr.command
         requirement_level: opt_in
-      - ref: renamarr.command.id
+      - ref: renamarr.command_id
         requirement_level: opt_in
   - id: renamarr.file_renames_summary
     visibility: internal
@@ -226,7 +226,6 @@ spans:
     name:
       templates:
         - '{http.request.method} {url.template}'
-        - '{http.method} {url.template}'
     kind: client
     brief: One retained Arr request named by method and route template.
     stability: development
@@ -245,10 +244,6 @@ spans:
       - ref: http.request.method
         requirement_level: opt_in
       - ref: http.response.status_code
-        requirement_level: opt_in
-      - ref: http.method
-        requirement_level: opt_in
-      - ref: http.status_code
         requirement_level: opt_in
       - ref: server.address
         requirement_level: opt_in

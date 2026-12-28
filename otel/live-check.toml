@@ -70,15 +70,14 @@ when = 'instrumentation_scope.name == "renamarr" && name == "renamarr.command.wa
 signal = "renamarr.command.wait"
 
 # RenamarrSpanProcessor appends the route template to urllib3's method name.
-# Either HTTP convention can supply the method used to check that name.
 [[live-check.matchers]]
 id = "renamarr.http.client"
 sample_type = "span"
 when = '''
 instrumentation_scope.name == "opentelemetry.instrumentation.urllib3"
   && "url.template" in attributes
-  && (("http.request.method" in attributes && name == attributes["http.request.method"] + " " + attributes["url.template"])
-   || ("http.method" in attributes && name == attributes["http.method"] + " " + attributes["url.template"]))
+  && "http.request.method" in attributes
+  && name == attributes["http.request.method"] + " " + attributes["url.template"]
 '''
 signal = "renamarr.http.client"
 
