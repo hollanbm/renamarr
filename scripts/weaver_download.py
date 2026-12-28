@@ -78,6 +78,8 @@ def _download(url: str, output: Path) -> None:
         remaining = deadline - monotonic()
         if remaining <= 0:
             break
+        # Curl can leave the output untouched when a transfer ends before the first byte.
+        output.write_bytes(b"")
         try:
             result = subprocess.run(
                 [
