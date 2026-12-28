@@ -41,6 +41,7 @@ from renamarr.renamarr import Renamarr
 from renamarr.telemetry.configuration import TelemetrySettings, telemetry
 from renamarr.telemetry.http import ArrOperation, arr_api_call, arr_destination
 from renamarr.telemetry.tracing import operation_span
+from scripts import weaver_live_check as live
 
 _OPT_IN = "OTEL_SEMCONV_STABILITY_OPT_IN"
 _STARTUP_MODE = os.getenv(_OPT_IN)
@@ -53,7 +54,7 @@ def metric_received() -> Event:
 
 @pytest.fixture
 def receiver(
-    mocker: MockerFixture, metric_received: Event
+    mocker: MockerFixture, metric_received: Event, deliveries: live.Captures | None
 ) -> Iterator[dict[str, list[bytes]]]:
     requests: dict[str, list[bytes]] = {}
     moves: list[dict[str, object]] = []
@@ -179,6 +180,8 @@ def receiver(
             server.shutdown()
             worker.join()
             schedule.clear()
+        if deliveries is not None:
+            deliveries.add(requests)
 
 
 type _Measurements = dict[tuple[str, str], list[tuple[int, dict[str, str | bool]]]]
