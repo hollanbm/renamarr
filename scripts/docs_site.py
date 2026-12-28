@@ -8,6 +8,10 @@ ROOT = "/renamarr/docs/"
 
 
 def _redirects(source: Path, destination: Path, prefix: str) -> None:
+    """Write redirects in the destination for index pages in the source tree.
+
+    Use the URL prefix for redirect targets and copy the root schema if present.
+    """
     for index in source.rglob("index.html"):
         relative = index.relative_to(source)
         target = escape(prefix + relative.as_posix().removesuffix("index.html"))
@@ -26,6 +30,7 @@ def _redirects(source: Path, destination: Path, prefix: str) -> None:
 """,
             encoding="utf-8",
         )
+    # Schema clients expect JSON at the old URL and cannot use an HTML redirect.
     if (source / "config.schema.json").exists():
         copyfile(source / "config.schema.json", destination / "config.schema.json")
 

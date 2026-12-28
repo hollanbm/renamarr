@@ -192,6 +192,8 @@ attributes:
     stability: beta
     examples:
       - /media
+  # Use the command kind on metrics. Labeling each command by its ID would
+  # create a new time series for every command, so IDs stay on spans.
   - key: renamarr.command
     type:
       members:

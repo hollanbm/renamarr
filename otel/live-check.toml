@@ -7,14 +7,26 @@ max_dependency_warnings = 1
 [live-check]
 format = "json"
 output = "http"
+# Return every finding so scripts/weaver_live_check.py can apply field-specific
+# exceptions and verify that deliberately invalid samples trigger the right rule.
 fail_on = "none"
 
 [live-check.otlp]
+# Let the OS choose free ports for each replay. The script reads the assigned
+# HTTP and admin ports from Weaver's startup log.
 grpc_address = "127.0.0.1"
 grpc_port = 0
 http_port = 0
 admin_port = 0
 
+# Match every resource so a missing service name cannot bypass validation.
+[[live-check.matchers]]
+id = "renamarr.resource"
+sample_type = "resource"
+when = 'true'
+attribute_groups = ["renamarr.resource"]
+
+# Scope the name match so another library's spans cannot satisfy our coverage checks.
 [[live-check.matchers]]
 id = "renamarr.scan"
 sample_type = "span"
@@ -57,6 +69,8 @@ sample_type = "span"
 when = 'instrumentation_scope.name == "renamarr" && name == "renamarr.command.wait"'
 signal = "renamarr.command.wait"
 
+# RenamarrSpanProcessor appends the route template to urllib3's method name.
+# Either HTTP convention can supply the method used to check that name.
 [[live-check.matchers]]
 id = "renamarr.http.client"
 sample_type = "span"

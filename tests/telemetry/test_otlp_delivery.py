@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 import schedule
+import urllib3
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
     ExportLogsServiceRequest,
 )
@@ -26,6 +27,7 @@ from opentelemetry.proto.metrics.v1.metrics_pb2 import (
 from pyconfigparser import ConfigFileNotFoundError, configparser
 from pytest_mock import MockerFixture
 from structlog.contextvars import bound_contextvars
+from urllib3.util import connection
 
 from config_schema import CONFIG_SCHEMA
 from main import Main
@@ -36,7 +38,8 @@ from renamarr.models.scan import WorkSummary
 from renamarr.protocols import ArrAdapter
 from renamarr.renamarr import Renamarr
 from renamarr.telemetry.configuration import TelemetrySettings, telemetry
-from renamarr.telemetry.http import arr_destination
+from renamarr.telemetry.http import ArrOperation, arr_api_call, arr_destination
+from renamarr.telemetry.tracing import operation_span
 
 
 @pytest.fixture
@@ -382,14 +385,25 @@ def test_live_metrics_without_sampled_spans(
     assert _measurements(metrics, service, "library-[REDACTED]") == expected
 
 
-@pytest.mark.parametrize("metric_route", [None, "/v1/metrics", "/reject"])
+@pytest.mark.parametrize(
+    ("metric_route", "namespace"),
+    [
+        (None, "media"),
+        ("/v1/metrics", "media"),
+        ("/v1/metrics", None),
+        ("/reject", "media"),
+    ],
+)
 def test_otlp_delivery_for_initial_and_scheduled_jobs(
     receiver: dict[str, list[bytes]],
     metric_received: Event,
     metric_route: str | None,
+    namespace: str | None,
     mocker: MockerFixture,
     restore_default_logger: None,
 ) -> None:
+    if namespace is None:
+        del os.environ["OTEL_RESOURCE_ATTRIBUTES"]
     if metric_route:
         os.environ.update(
             OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=os.environ[
@@ -469,7 +483,11 @@ def test_otlp_delivery_for_initial_and_scheduled_jobs(
         assert values["renamarr.scan.duration", "s"] == scans
     attrs = {attr.key: attr.value.string_value for attr in logs[0].resource.attributes}
     assert attrs["service.name"] == "synthetic"
-    assert attrs["service.namespace"] == "media"
+    assert attrs["service.instance.id"]
+    assert attrs.get("service.namespace") == namespace
+    assert attrs["telemetry.sdk.language"] == "python"
+    assert attrs["telemetry.sdk.name"] == "opentelemetry"
+    assert attrs["telemetry.sdk.version"]
     records = [
         r for entry in logs for scope in entry.scope_logs for r in scope.log_records
     ]
@@ -779,3 +797,48 @@ def test_generated_arr_clients_export_only_safe_http_spans(
             assert parent.name == "renamarr.discovery"
         else:
             assert parent.name == "renamarr.analysis"
+
+
+def test_error_producers_export_transport_and_application_types(
+    receiver: dict[str, list[bytes]], mocker: MockerFixture
+) -> None:
+    connect = connection.create_connection
+
+    def fail_arr(address: tuple[str, int], *args, **kwargs):
+        if address[0] == "arr.test":
+            raise OSError("synthetic transport failure")
+        return connect(address, *args, **kwargs)
+
+    mocker.patch.object(connection, "create_connection", fail_arr)
+    with (
+        telemetry(TelemetrySettings(traces=True)) as signals,
+        pytest.raises(ValueError, match="synthetic scan failure"),
+        operation_span(
+            signals.tracer,
+            "renamarr.scan",
+            {"renamarr.service": "sonarr", "renamarr.dry_run": False},
+        ),
+    ):
+        with (
+            bound_contextvars(service="sonarr", instance="synthetic"),
+            arr_destination.set("http://arr.test"),
+            arr_api_call.set(ArrOperation.FILE_PREVIEW),
+            urllib3.PoolManager() as client,
+            pytest.raises(urllib3.exceptions.NewConnectionError),
+        ):
+            client.request("GET", "http://arr.test/api/v3/rename", retries=False)
+        raise ValueError("synthetic scan failure")
+
+    errors = {
+        span.name: field.value.string_value
+        for body in receiver["/v1/traces"]
+        for resource in ExportTraceServiceRequest.FromString(body).resource_spans
+        for scope in resource.scope_spans
+        for span in scope.spans
+        for field in span.attributes
+        if field.key == "error.type"
+    }
+    assert errors == {
+        "GET /api/v3/rename": "transport_error",
+        "renamarr.scan": "ValueError",
+    }

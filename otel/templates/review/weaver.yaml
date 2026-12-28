@@ -1,0 +1,21 @@
+templates:
+  - template: fields.json.j2
+    application_mode: single
+    # Key fields by name so reordering attributes produces no changes.
+    # Resolved signal attributes supply imported types missing from .attributes.
+    # Compare enum member identities and deprecations in a stable order and ignore edits to descriptions.
+    filter: |-
+      def requirements:
+        .attributes | map({key: ("requirement " + .key), value: .requirement_level}) | from_entries;
+      def attributes:
+        [.attributes[], ((.metrics[], .spans[], .attribute_groups[]) | .attributes[])]
+        | unique_by(.key)[];
+      def field_type:
+        if type == "object" then [.members[] | {id, value} + (if .deprecated then {deprecated} else {} end)] | sort_by(.id) else . end;
+      .registry |
+      [
+        (.metrics[] | {key: ("metric " + .name), value: ({instrument, unit} + requirements)}),
+        (.spans[] | {key: ("span " + .type), value: ({kind, name: [.name.templates[].pattern]} + requirements)}),
+        (.attribute_groups[] | {key: ("group " + .id), value: requirements}),
+        (attributes | {key: ("attribute " + .key), value: {type: (.type | field_type)}})
+      ] | from_entries

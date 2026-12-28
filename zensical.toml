@@ -67,6 +67,7 @@ nav = [
   { "Local development" = [
     "local-development/index.md",
     "local-development/running-locally.md",
+    "local-development/reviewing-telemetry.md",
     "local-development/writing-documentation.md",
     "local-development/testing-the-site.md",
   ] },

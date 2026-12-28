@@ -80,12 +80,112 @@ def test_checks_all_metric_examples_and_control_findings(mocker: MockerFixture) 
         "subprocess.check_output",
         side_effect=[
             b'{"seen_registry_metrics":{"renamarr.scan.count":1},"advice_type_counts":{"not_stable":1}}',
-            json.dumps(
-                {"advice_type_counts": dict.fromkeys(EXAMPLES["negative"], 1)}
-            ).encode(),
+            "\n".join(map(json.dumps, [*_negative_observations(), {}])).encode(),
         ],
     )
     live._check_metrics()
     valid, invalid = [json.loads(call.kwargs["input"]) for call in check.call_args_list]
     assert len({sample["metric"]["name"] for sample in valid}) == 10
     assert len(invalid) == 6
+
+
+def _negative_observations() -> list[live.JsonObject]:
+    def sample(name: str, reason: str, key: str | None = None) -> live.JsonObject:
+        findings = [
+            {
+                "type": "PolicyFinding",
+                "signal_type": "metric",
+                "id": reason,
+                "level": "information"
+                if reason == "undefined_enum_variant"
+                else "improvement",
+                "context": {"attribute_key": key},
+            }
+        ]
+        if reason == "unexpected_attribute":
+            findings.extend(
+                [
+                    {**findings[0], "id": "missing_attribute", "level": "violation"},
+                    {**findings[0], "id": "extends_namespace", "level": "information"},
+                ]
+            )
+        return {"metric": {"name": "renamarr." + name, "advice": findings}}
+
+    return [
+        sample("scan.duration", "unit_mismatch"),
+        sample("rename.files.planned", "unexpected_instrument"),
+        sample("media.discovered", "type_mismatch", "renamarr.dry_run"),
+        sample("scan.count", "undefined_enum_variant", "renamarr.outcome"),
+        sample("rename.files.verified", "unexpected_attribute", "renamarr.media.id"),
+        sample("scan.count", "required_attribute_not_present", "renamarr.outcome"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("mismatch", "message"),
+    [
+        ("swap-metric", "Wrong metric for unit_mismatch"),
+        ("swap-same-metric", "Unexpected findings for undefined_enum_variant"),
+        ("wrong-field", "Unexpected findings for type_mismatch"),
+        ("extra", "Unexpected findings for type_mismatch"),
+        ("extra-informational", "Unexpected findings for undefined_enum_variant"),
+        ("missing", "Expected one sample per metric control"),
+        ("extra-measurement", "Expected one measurement per metric control"),
+        ("missing-case", "Metric control names changed"),
+    ],
+)
+def test_rejects_controls_without_the_exact_sample_findings(
+    mismatch: str, message: str
+) -> None:
+    cases = EXAMPLES["negative"].copy()
+    samples = _negative_observations()
+    match mismatch:
+        case "swap-metric":
+            samples[0], samples[1] = samples[1], samples[0]
+        case "swap-same-metric":
+            samples[3], samples[5] = samples[5], samples[3]
+        case "wrong-field":
+            samples[2]["metric"]["advice"][0]["context"]["attribute_key"] = (
+                "renamarr.outcome"
+            )
+        case "extra":
+            samples[2]["metric"]["advice"].append(samples[0]["metric"]["advice"][0])
+        case "extra-informational":
+            findings = samples[3]["metric"]["advice"]
+            findings.append({**findings[0], "id": "extends_namespace"})
+        case "missing":
+            samples.pop()
+        case "extra-measurement":
+            cases["unit_mismatch"] = cases["unit_mismatch"] * 2
+            assert len(EXAMPLES["negative"]["unit_mismatch"]) == 1
+        case _:
+            del cases["unit_mismatch"]
+    with pytest.raises(AssertionError, match=message):
+        live._metric_controls(cases, samples)
+
+
+@pytest.mark.parametrize(
+    ("metrics", "findings", "message"),
+    [
+        ({}, {}, "missed registry coverage"),
+        ({"renamarr.scan.count": 0}, {}, "missed registry coverage"),
+        ({"renamarr.scan.count": 1}, {"type_mismatch": 1}, "Unexpected findings"),
+    ],
+)
+def test_positive_metric_examples_require_coverage_and_no_failures(
+    metrics: dict[str, int],
+    findings: dict[str, int],
+    message: str,
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch(
+        "subprocess.check_output",
+        return_value=json.dumps(
+            {
+                "seen_registry_metrics": metrics,
+                "advice_type_counts": findings,
+            }
+        ).encode(),
+    )
+    with pytest.raises(AssertionError, match=message):
+        live._check_metrics()
