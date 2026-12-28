@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest a new feature or improvement for Renamarr.
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Leave out credentials and personal information.
+        Use made-up filenames and paths in examples.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: What are you trying to do with Renamarr, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: desired-behavior
+    attributes:
+      label: Desired behavior
+      description: What would you like Renamarr to do?
+    validations:
+      required: true
+  - type: textarea
+    id: current-workaround
+    attributes:
+      label: Current workaround
+      description: How do you handle this problem today?
+  - type: textarea
+    id: example-use-case
+    attributes:
+      label: Example use case
+      description: Give an example of when you would use this feature and what result you would expect.
