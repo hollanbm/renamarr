@@ -4,12 +4,16 @@ import json
 import os
 import subprocess
 import tarfile
+import tomllib
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from textwrap import indent
 
+from scripts.weaver_report import one_line
+
 _REGISTRY = Path("otel/semantic-conventions")
+_MATCHERS = Path("otel/live-check.toml")
 _OPTIONS = ["--v2", "--max-dependency-warnings", "1"]
 
 type Fields = dict[str, dict[str, object]]
@@ -32,12 +36,14 @@ def _fields(registry: Path) -> Fields:
                 output,
             ],
             check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
         )
         return json.loads((Path(output) / "fields.json").read_text())
 
 
-def _field_changes(before: Fields, after: Fields) -> list[str]:
-    changes = []
+def _field_changes(before: Fields, after: Fields) -> tuple[list[str], list[str]]:
+    additions, review = [], []
     # Weaver already reports whole signals added or removed. For shared signals,
     # compare the union of fields so a label disappearing from one side is visible.
     for subject in before.keys() & after.keys():
@@ -45,9 +51,52 @@ def _field_changes(before: Fields, after: Fields) -> list[str]:
         for field in old.keys() | new.keys():
             previous = old.get(field, "absent")
             current = new.get(field, "absent")
-            if previous != current:
-                changes.append(f"{subject} / {field} / {previous} → {current}")
-    return changes
+            if previous == current:
+                continue
+            target = (
+                additions
+                if subject == "group renamarr.log"
+                and field not in old
+                and current in ("recommended", "opt_in")
+                else review
+            )
+            target.append(f"{subject} / {field} / {previous} → {current}")
+    return additions, review
+
+
+def _bindings(
+    config: Path, fields: Fields
+) -> dict[tuple[str, str, str, str], set[str]]:
+    if not config.is_file():
+        return {}
+    matchers = (
+        tomllib.loads(config.read_text()).get("live-check", {}).get("matchers", [])
+    )
+    return {
+        (matcher["id"], matcher["sample_type"], matcher["when"].strip(), group): {
+            field.removeprefix("requirement ")
+            for field, level in fields[f"group {group}"].items()
+            if level == "required"
+        }
+        for matcher in matchers
+        for group in matcher.get("attribute_groups", [])
+    }
+
+
+def _validator_changes(
+    baseline_config: Path, before: Fields, after: Fields
+) -> list[str]:
+    previous = _bindings(baseline_config, before)
+    current = _bindings(_MATCHERS, after)
+    return [
+        f"{name} / sample_type = {sample_type!r} / when = {predicate!r} / "
+        f"{group} / newly required: {', '.join(sorted(added))}"
+        for (name, sample_type, predicate, group), required in current.items()
+        if (
+            added := required
+            - previous.get((name, sample_type, predicate, group), set())
+        )
+    ]
 
 
 def _compare(baseline: Path) -> str:
@@ -60,14 +109,16 @@ def _compare(baseline: Path) -> str:
             _REGISTRY,
             *_OPTIONS,
             "--baseline-registry",
-            baseline,
+            baseline / _REGISTRY,
             "--format",
             "json",
-        ]
+        ],
+        stderr=subprocess.PIPE,
     )
     changes: dict[str, list[dict[str, str]]] = json.loads(report)["changes"]
-    additions = []
-    review = _field_changes(_fields(baseline), _fields(_REGISTRY))
+    before, after = _fields(baseline / _REGISTRY), _fields(_REGISTRY)
+    additions, review = _field_changes(before, after)
+    validator = _validator_changes(baseline / _MATCHERS, before, after)
     for category, entries in changes.items():
         for entry in entries:
             action = entry["type"]
@@ -85,20 +136,45 @@ def _compare(baseline: Path) -> str:
             "Check affected dashboards, alerts and queries. Breaking changes need "
             "migration notes and reviewer sign-off before merging."
         )
-        sections.append(indent("\n".join(sorted(review)), "    "))
+        sections.append(_rows(review))
     if additions:
         sections.append("### Additions")
-        sections.append(indent("\n".join(sorted(additions)), "    "))
+        sections.append(_rows(additions))
+    if validator:
+        sections.extend(
+            [
+                "### Validator changes requiring review",
+                (
+                    "Review requirements enforced by the listed matcher scopes. An unconditional "
+                    "resource matcher applies to every replayed resource across traces, logs and metrics."
+                ),
+                _rows(validator),
+            ]
+        )
     return "\n\n".join(sections) or "No telemetry contract changes detected."
+
+
+def _rows(entries: list[str]) -> str:
+    return indent("\n".join(sorted(map(one_line, entries))), "    ")
 
 
 def _summary(base: str) -> str:
     # An empty listing means the registry is absent at this commit. Let Git
     # fail if the checkout is too shallow to contain the base commit itself.
-    if not subprocess.check_output(["git", "ls-tree", base, "--", _REGISTRY]):
+    paths = (
+        subprocess.check_output(
+            ["git", "ls-tree", "--name-only", base, "--", _REGISTRY, _MATCHERS],
+            stderr=subprocess.PIPE,
+        )
+        .decode()
+        .splitlines()
+    )
+    if str(_REGISTRY) not in paths:
         return "Initial telemetry baseline. The base commit has no registry."
 
-    archive = subprocess.check_output(["git", "archive", f"{base}:{_REGISTRY}"])
+    archive = subprocess.check_output(
+        ["git", "archive", base, "--", *paths], stderr=subprocess.PIPE
+    )
     with TemporaryDirectory() as directory:
         with tarfile.open(fileobj=BytesIO(archive)) as files:
             files.extractall(directory, filter="data")
@@ -106,12 +182,21 @@ def _summary(base: str) -> str:
 
 
 def _main() -> None:
-    body = _summary(os.getenv("TELEMETRY_BASE", "origin/main"))
-    summary = f"## Telemetry registry changes\n\n{body}"
-    print(summary)
-    if output := os.getenv("GITHUB_STEP_SUMMARY"):
-        with Path(output).open("a") as stream:
-            print(summary, file=stream)
+    try:
+        body = _summary(os.getenv("TELEMETRY_BASE", "origin/main"))
+        summary = f"## Telemetry registry changes\n\n{body}"
+        print(summary)
+        if output := os.getenv("GITHUB_STEP_SUMMARY"):
+            with Path(output).open("a") as stream:
+                print(summary, file=stream)
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(
+            f"Telemetry comparison failed (exit {error.returncode})."
+        ) from None
+    except OSError, ValueError, KeyError, tarfile.TarError:
+        raise SystemExit(
+            "Could not complete the telemetry comparison report."
+        ) from None
 
 
 if __name__ == "__main__":

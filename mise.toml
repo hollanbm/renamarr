@@ -47,6 +47,10 @@ run = "weaver registry check --registry otel/semantic-conventions --v2 --max-dep
 description = "Compare telemetry with TELEMETRY_BASE (default origin/main)"
 run = "uv run --locked --no-sync python -m scripts.weaver_diff"
 
+[tasks.telemetry-integration]
+description = "Run the registry diff suite with the pinned Weaver CLI"
+run = "RENAMARR_WEAVER_INTEGRATION=1 uv run --locked --group test pytest --no-cov tests/test_weaver_diff_integration.py"
+
 [tasks.telemetry-generate]
 description = "Generate the OpenTelemetry reference"
 run = '''

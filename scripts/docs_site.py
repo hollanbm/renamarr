@@ -42,8 +42,6 @@ def assemble(
     _redirects(release, project, ROOT)
     _redirects(preview, project / "preview", ROOT + "main/")
     if latest:
-        # Bookmarks for the latest tag point to the live docs until the next
-        # release replaces these redirects with that tag's archived pages.
         _redirects(release, docs / "archive" / latest, ROOT)
     for tag, site in archives.items():
         copytree(site, docs / "archive" / tag)
