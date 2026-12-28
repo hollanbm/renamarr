@@ -1,5 +1,6 @@
 """Replay synthetic delivery tests through Weaver without an external collector."""
 
+import dataclasses
 import json
 import os
 import re
@@ -7,19 +8,17 @@ import subprocess
 import time
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import closing, redirect_stderr, redirect_stdout
-from http.client import HTTPConnection, HTTPException
-from io import StringIO
+from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile
 from typing import Any, Literal, NotRequired, TypedDict
 
-import pytest
+import urllib3
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
     ExportLogsServiceRequest,
 )
 
-from scripts.weaver_diff import _REGISTRY, _RESOURCE_GROUP, _fields
+from scripts.weaver_diff import _MATCHERS, _OPTIONS, _REGISTRY, _RESOURCE_GROUP, _fields
 from scripts.weaver_report import console_text, one_line, table_code
 
 type Batches = list[tuple[str, bytes]]
@@ -149,10 +148,8 @@ def _check_metrics() -> None:
                 "registry",
                 "live-check",
                 "--registry",
-                "otel/semantic-conventions",
-                "--v2",
-                "--max-dependency-warnings",
-                "1",
+                _REGISTRY,
+                *_OPTIONS,
                 "--input-source",
                 "stdin",
                 "--format",
@@ -176,55 +173,44 @@ def _check_metrics() -> None:
             _metric_controls(cases, observations)
 
 
+@dataclasses.dataclass
 class Captures:
-    """Collect only successful OTLP routes from the delivery tests' loopback receiver."""
+    """Successful OTLP exports grouped by the coverage each replay must prove."""
 
-    def __init__(self) -> None:
-        """Initialize empty batch lists for standard, excluded, metric and namespace-free replays."""
-        self.standard: Batches = []
-        self.excluded: Batches = []
-        self.metrics: Batches = []
-        self.without_namespace: Batches = []
+    standard: Batches = dataclasses.field(default_factory=list)
+    excluded: Batches = dataclasses.field(default_factory=list)
+    metrics: Batches = dataclasses.field(default_factory=list)
+    without_namespace: Batches = dataclasses.field(default_factory=list)
 
-    @pytest.hookimpl(trylast=True)
-    def pytest_runtest_call(self, item: pytest.Function) -> None:
-        """Read the receiver after the test and before its environment is restored."""
-        receiver = item.funcargs.get("receiver", {})
-        assert isinstance(receiver, dict)
-        batches = (
-            self.excluded if os.getenv("RENAMARR_TRACE_EXCLUDE") else self.standard
-        )
-        for route in ("/v1/traces", "/v1/logs"):
-            batches.extend((route, body) for body in receiver.get(route, []))
+    def add(self, receiver: dict[str, list[bytes]]) -> None:
+        """Collect one delivery before its telemetry environment is restored."""
+        batches = [
+            (route, body)
+            for route in ("/v1/traces", "/v1/logs")
+            for body in receiver.get(route, [])
+        ]
+        metrics = [("/v1/metrics", body) for body in receiver.get("/v1/metrics", [])]
+        target = self.excluded if os.getenv("RENAMARR_TRACE_EXCLUDE") else self.standard
+        target.extend(batches)
+        self.metrics.extend(metrics)
         if "OTEL_RESOURCE_ATTRIBUTES" not in os.environ:
-            for route in ("/v1/traces", "/v1/logs", "/v1/metrics"):
-                self.without_namespace.extend(
-                    (route, body) for body in receiver.get(route, [])
-                )
-        self.metrics.extend(
-            ("/v1/metrics", body) for body in receiver.get("/v1/metrics", [])
-        )
+            self.without_namespace.extend(batches + metrics)
 
 
 def _request(port: int, path: str, body: bytes | None = None) -> bytes:
-    """Send a loopback request to Weaver and return the response body.
-
-    Uses GET without a body and POST with a body.
-
-    Raises:
-        RuntimeError: Weaver returned a status other than HTTP 200.
-    """
-    with closing(HTTPConnection("127.0.0.1", port, timeout=15)) as connection:
-        connection.request(
-            "GET" if body is None else "POST",
-            path,
-            body,
-            {"Content-Type": "application/x-protobuf"},
-        )
-        response = connection.getresponse()
-        if response.status != 200:
-            raise RuntimeError(f"Weaver request returned HTTP {response.status}")
-        return response.read()
+    """Send a single loopback request without redirects or retries."""
+    response = urllib3.request(
+        "GET" if body is None else "POST",
+        f"http://127.0.0.1:{port}{path}",
+        body=body,
+        headers={"Content-Type": "application/x-protobuf"},
+        redirect=False,
+        retries=False,
+        timeout=15,
+    )
+    if response.status != 200:
+        raise RuntimeError(f"Weaver request returned HTTP {response.status}")
+    return response.data
 
 
 def _ports(process: subprocess.Popen[bytes], log: Path) -> tuple[int, int]:
@@ -246,29 +232,27 @@ def _ports(process: subprocess.Popen[bytes], log: Path) -> tuple[int, int]:
 
 def _replay(batches: Batches) -> bytes:
     """Send the batches to a fresh Weaver process and return its finalized JSON report."""
-    command = ["weaver", "registry", "live-check", "--config", "otel/live-check.toml"]
-    with TemporaryDirectory() as directory:
-        log = Path(directory) / "startup.log"
-        with (
-            log.open("wb") as stderr,
-            subprocess.Popen(command, stderr=stderr) as process,
-        ):
-            try:
-                http, admin = _ports(process, log)
-                _request(admin, "/health")
-                for route, body in batches:
-                    _request(http, route, body)
-                # Stop collection to finalize the report while the admin server
-                # is still available to serve it.
-                _request(admin, "/stop", b"")
-                report = _request(admin, "/report")
-                _request(admin, "/shutdown", b"")
-                if status := process.wait(timeout=10):
-                    raise RuntimeError(f"Weaver replay exited with status {status}")
-                return report
-            finally:
-                if process.poll() is None:
-                    process.kill()
+    command = ["weaver", "registry", "live-check", "--config", _MATCHERS]
+    with (
+        NamedTemporaryFile() as log,
+        subprocess.Popen(command, stderr=log, stdout=subprocess.DEVNULL) as process,
+    ):
+        try:
+            http, admin = _ports(process, Path(log.name))
+            _request(admin, "/health")
+            for route, body in batches:
+                _request(http, route, body)
+            # Stop collection to finalize the report while the admin server
+            # is still available to serve it.
+            _request(admin, "/stop", b"")
+            report = _request(admin, "/report")
+            _request(admin, "/shutdown", b"")
+            if status := process.wait(timeout=10):
+                raise RuntimeError(f"Weaver replay exited with status {status}")
+            return report
+        finally:
+            if process.poll() is None:
+                process.kill()
 
 
 def _mismatch(batches: Batches) -> Batches:
@@ -510,55 +494,46 @@ def _report(findings: Findings, *, namespace_free: Findings | None = None) -> No
         )
 
 
-def _main() -> None:
-    """Capture synthetic OTLP exports and validate them with Weaver and negative controls."""
-    captures = Captures()
-    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-        result = pytest.main(
-            [
-                "--no-cov",
-                "-q",
-                "tests/telemetry/test_otlp_delivery.py",
-                "tests/telemetry/test_metric_examples.py",
-            ],
-            plugins=[captures],
-        )
-    if result:
-        raise SystemExit(result)
+def check(captures: Captures) -> None:
+    """Validate captured exports and controls, keeping raw diagnostics private."""
+    if not all(vars(captures).values()):
+        raise SystemExit("Missing OTLP deliveries for Weaver replay.")
+    try:
+        _validate(captures)
+    except (
+        AssertionError,
+        LookupError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        urllib3.exceptions.HTTPError,
+        subprocess.SubprocessError,
+    ):
+        raise SystemExit("Could not complete the Weaver replay.") from None
+
+
+def _validate(captures: Captures) -> None:
     required = {
         field.removeprefix("requirement ")
         for field, level in _fields(_REGISTRY)[f"group {_RESOURCE_GROUP}"].items()
         if level == "required"
     }
-    standard = _assess(captures.standard, required_resources=required)
-    excluded = _assess(captures.excluded, required_resources=required)
+    assess = partial(_assess, required_resources=required)
+    standard = assess(captures.standard)
+    excluded = assess(captures.excluded)
     # Replay the corrupted log separately so its expected failure never masks
     # a real type mismatch in the captured exports.
-    control = _assess(
-        _mismatch(captures.standard), mode="control", required_resources=required
-    )
+    control = assess(_mismatch(captures.standard), mode="control")
     assert control["log", "type_mismatch", "renamarr.dry_run", False] == 1, (
         "Expected type_mismatch on the corrupted scan log"
     )
-    without_namespace = _assess(
-        captures.without_namespace, mode="resources", required_resources=required
-    )
-    missing = _assess(
-        _missing_service(captures.without_namespace),
-        mode="resources",
-        required_resources=required,
-    )
+    without_namespace = assess(captures.without_namespace, mode="resources")
+    missing = assess(_missing_service(captures.without_namespace), mode="resources")
     assert (
         missing["resource", "required_attribute_not_present", "service.name", False]
         == 1
     ), "Expected missing service.name on the resource control"
-    metrics = _assess(captures.metrics, mode="metrics", required_resources=required)
+    metrics = assess(captures.metrics, mode="metrics")
     _check_metrics()
     _report(standard + excluded + metrics, namespace_free=without_namespace)
-
-
-if __name__ == "__main__":
-    try:
-        _main()
-    except OSError, ValueError, KeyError, HTTPException, subprocess.SubprocessError:
-        raise SystemExit("Could not complete the Weaver replay.") from None
