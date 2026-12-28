@@ -9,6 +9,7 @@ body:
         You can also check [common problems](https://hollanbm.github.io/renamarr/docs/operations/troubleshooting/).
 
         **Issues are public.** Never post full files, credentials, `.env` contents or Docker secrets.
+        Remove personal information from every field before submitting.
   - type: textarea
     id: goal
     attributes:
@@ -54,6 +55,7 @@ body:
       description: |
         Share only the [log lines](https://hollanbm.github.io/renamarr/docs/configuration/logging/) around the problem.
         Replace API keys, tokens, passwords, private URLs and personal details with `REDACTED`.
+        Remove private filenames, usernames and filesystem paths or replace them with `REDACTED`.
       render: text
   - type: textarea
     id: compose
