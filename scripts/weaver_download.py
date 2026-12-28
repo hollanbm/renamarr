@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 from datetime import UTC, datetime
+from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep, time
@@ -16,11 +17,24 @@ _TRANSIENT = {408, 429, 500, 502, 503, 504, 522, 524}
 def _retry_after(value: str) -> float | None:
     if re.fullmatch("[0-9]+", value):
         return float(value)
-    try:
-        date = datetime.strptime(value, "%a, %d %b %Y %H:%M:%S GMT")
-    except ValueError:
-        return None
-    return date.replace(tzinfo=UTC).timestamp() - time()
+    now = datetime.fromtimestamp(time(), UTC)
+    for pattern in (
+        "%a, %d %b %Y %H:%M:%S GMT",
+        "%A, %d-%b-%y %H:%M:%S GMT",
+        "%a %b %d %H:%M:%S %Y",
+    ):
+        try:
+            date = datetime.strptime(value, pattern).replace(tzinfo=UTC)
+            if "%y" in pattern:
+                # RFC 9110 uses a rolling 50-year cutoff for two-digit years.
+                cutoff = now.year + 50
+                if date.timetuple()[1:6] > now.timetuple()[1:6]:
+                    cutoff -= 1
+                date = date.replace(year=cutoff - (cutoff - date.year) % 100)
+        except ValueError:
+            continue
+        return (date - now).total_seconds()
+    return None
 
 
 def _delay(
@@ -33,17 +47,16 @@ def _delay(
         for value in headers.get("retry-after", [])
         if (delay := _retry_after(value)) is not None
     ]
+    for delay in waits:
+        if isfinite(delay):
+            print(f"Rate limit retry-after={delay}", file=sys.stderr)
     exhausted = "0" in headers.get("x-ratelimit-remaining", [])
-    if exhausted:
-        resets = [
-            float(reset)
-            for reset in headers.get("x-ratelimit-reset", [])
-            if re.fullmatch("[0-9]+", reset)
-        ]
-        print(
-            f"Rate limit exhausted, reset={max(resets, default=None)}", file=sys.stderr
-        )
-        waits.extend(reset - time() for reset in resets)
+    for name in ("remaining", "reset"):
+        for value in headers.get(f"x-ratelimit-{name}", []):
+            if re.fullmatch("[0-9]+", value):
+                print(f"Rate limit {name}={value}", file=sys.stderr)
+                if name == "reset" and exhausted:
+                    waits.append(float(value) - time())
     if status in (403, 429) and not waits:
         with body.open("rb") as response:
             message = response.read(4096).lower()
@@ -87,7 +100,7 @@ def _download(url: str, output: Path) -> None:
             break
         code, _, headers = result.stdout.partition(b" ")
         status = int(code or 0)
-        if result.returncode == 0 and 200 <= status < 300:
+        if result.returncode == 0 and status == 200:
             return
         print(
             f"Registry download HTTP {status}, curl {result.returncode}",
