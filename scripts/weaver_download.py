@@ -40,8 +40,6 @@ def _retry_after(value: str) -> float | None:
 def _delay(
     status: int, headers: dict[str, list[str]], body: Path, fallback: int
 ) -> float | None:
-    if status != 403 and status not in _TRANSIENT:
-        return None
     waits = [
         delay
         for value in headers.get("retry-after", [])
@@ -57,13 +55,16 @@ def _delay(
                 print(f"Rate limit {name}={value}", file=sys.stderr)
                 if name == "reset" and exhausted:
                     waits.append(float(value) - time())
-    if status in (403, 429) and not waits:
+    if status != 403 and status not in _TRANSIENT:
+        return None
+    if status in (403, 429):
         with body.open("rb") as response:
             message = response.read(4096).lower()
         if b"secondary rate limit" in message:
             waits.append(60)
         elif (
             status == 403
+            and not waits
             and not exhausted
             and b"api rate limit exceeded" not in message
         ):
