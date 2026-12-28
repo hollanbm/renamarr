@@ -116,12 +116,7 @@ jobs:
           prepare_registry() {
             local dir="$RUNNER_TEMP/semconv/$1" url="$SEMCONV_RELEASES/v$1"
             local schema="https://opentelemetry.io/schemas/semconv-dev/$1-dev"
-            if [[ $2 != true || ! -s $dir/manifest-dev.yaml || ! -s $dir/registry-dev.yaml ]]; then
-              mkdir -p "$dir"
-              for file in manifest-dev.yaml registry-dev.yaml; do
-                curl --fail --silent --show-error --location --proto '=https' --retry 3 "$url/$file" -o "$dir/$file"
-              done
-            fi
+            uv run --locked --no-sync python -m scripts.weaver_download "$url" "$dir" "$2"
 
             [[ $(yq -er '.schema_url' "$dir/manifest-dev.yaml") == "$schema" ]]
             [[ $(yq -er '.schema_url' "$dir/registry-dev.yaml") == "$schema" ]]
