@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from io import BytesIO
@@ -142,12 +144,51 @@ def test_incomplete_body_is_a_transport_error_after_successful_headers(
     request, phase = sink.get_finished_spans()
     assert request.status.status_code == StatusCode.ERROR
     assert request.attributes and request.attributes["error.type"] == "transport_error"
-    assert (
-        request.attributes.get("http.response.status_code")
-        or request.attributes["http.status_code"]
-    ) == 200
+    assert request.attributes["http.response.status_code"] == 200
+    assert "http.status_code" not in request.attributes
     assert not request.events and not request.status.description
     assert phase.attributes and phase.attributes["renamarr.http.failed"] == 1
+
+
+@pytest.mark.parametrize(
+    "mode", [None, "", "http", "http/dup", "http,http/dup", "database"]
+)
+def test_http_export_at_startup(mode: str | None) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--no-cov",
+            "-q",
+            "tests/telemetry/test_otlp_delivery.py::test_http_response_and_transport_status",
+        ],
+        env={} if mode is None else {"OTEL_SEMCONV_STABILITY_OPT_IN": mode},
+        check=True,
+    )
+
+
+def test_canonical_http_fields_take_precedence(sink: InMemorySpanExporter) -> None:
+    with (
+        telemetry(TelemetrySettings(traces=True)) as signals,
+        arr_api_call.set(ArrOperation.FILE_PREVIEW),
+        signals.tracer.start_as_current_span("GET", kind=SpanKind.CLIENT) as span,
+    ):
+        span.set_attributes(
+            {
+                "http.request.method": "GET",
+                "http.method": "POST",
+                "http.response.status_code": 503,
+                "http.status_code": 200,
+            }
+        )
+        span.set_status(StatusCode.ERROR)
+    [request] = sink.get_finished_spans()
+    assert request.attributes
+    assert request.attributes["http.request.method"] == "GET"
+    assert request.attributes["http.response.status_code"] == 503
+    assert request.attributes["error.type"] == "503"
+    assert {"http.method", "http.status_code"}.isdisjoint(request.attributes)
 
 
 @pytest.mark.parametrize("limit", [3, 128])

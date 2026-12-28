@@ -31,8 +31,6 @@ _METRIC_NOTICES = {"not_stable", "conditionally_required_attribute_not_present"}
 _TRACE_AND_LOG_NOTICES = _METRIC_NOTICES | {"opt_in_attribute_not_present"}
 _HTTP = "renamarr.http.client"
 _COMMAND = "renamarr.command.wait"
-_HTTP_KEYS = {"http.method", "http.status_code"}
-_STATUS_KEYS = {"http.status_code", "http.response.status_code"}
 _APP_ERRORS = {
     "renamarr.item": {"ArrOperationError"},
     "renamarr.scan": {"ValueError"},
@@ -309,12 +307,13 @@ def _missing_service(batches: Batches) -> Batches:
 
 def _http_error(attributes: JsonObject, value: object) -> bool:
     """Check whether the error type agrees with the span's HTTP status attributes."""
-    statuses = [attributes[key] for key in _STATUS_KEYS & attributes.keys()]
-    if any(type(status) is not int or not 100 <= status <= 599 for status in statuses):
+    if "http.status_code" in attributes:
         return False
-    if len(set(statuses)) > 1:
+    if "http.response.status_code" not in attributes:
+        return value == "transport_error"
+    status = attributes["http.response.status_code"]
+    if type(status) is not int or not 100 <= status <= 599:
         return False
-    status = next(iter(statuses), 0)
     return value == (str(status) if status >= 400 else "transport_error")
 
 
@@ -326,8 +325,6 @@ def _span_exception(
     if signal != "span":
         return False
     http = owner == _HTTP and span["kind"] == "client"
-    if reason == "deprecated" and field in _HTTP_KEYS:
-        return http
     if reason == "illegal_namespace" and field == "renamarr.command.id":
         return type(attributes[field]) is int and (
             owner == _COMMAND

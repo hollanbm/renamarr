@@ -41,13 +41,12 @@ Treat **Failure** rows as regressions. Fix the export or its definition and reru
 
 Exceptions require a winning, scope-qualified Weaver matcher and evidence on the owning span.
 
-| Finding                                              | Owner and evidence                                                                                                                                                                                                                                                                            |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deprecated` on `http.method` and `http.status_code` | Matched urllib3 HTTP client spans carrying the legacy keys.                                                                                                                                                                                                                                   |
-| `illegal_namespace` on `renamarr.command.id`         | The matched command wait or its matched HTTP command-status request. The latter must carry the command-status operation and route template.                                                                                                                                                   |
-| `undefined_enum_variant` on `error.type`             | A matched HTTP client error with a status string that agrees with the observed HTTP status, or `transport_error` without an HTTP error status. Application exceptions require a matched failed span and an evidenced class, such as `ArrOperationError` on an item or `ValueError` on a scan. |
+| Finding                                      | Owner and evidence                                                                                                                                                                                                                                                                            |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `illegal_namespace` on `renamarr.command.id` | The matched command wait or its matched HTTP command-status request. The latter must carry the command-status operation and route template.                                                                                                                                                   |
+| `undefined_enum_variant` on `error.type`     | A matched HTTP client error with a status string that agrees with the observed HTTP status, or `transport_error` without an HTTP error status. Application exceptions require a matched failed span and an evidenced class, such as `ArrOperationError` on an item or `ValueError` on a scan. |
 
-The delivery fixtures also exercise trace exclusions. The HTTP and command attribute migrations are tracked in [issue #862](https://github.com/hollanbm/renamarr/issues/862).
+The delivery fixtures also exercise trace exclusions. The command attribute migration is tracked in [issue #862](https://github.com/hollanbm/renamarr/issues/862).
 
 ## Why Python registrations stay handwritten
 

@@ -41,6 +41,9 @@ from renamarr.telemetry.configuration import TelemetrySettings, telemetry
 from renamarr.telemetry.http import ArrOperation, arr_api_call, arr_destination
 from renamarr.telemetry.tracing import operation_span
 
+_OPT_IN = "OTEL_SEMCONV_STABILITY_OPT_IN"
+_STARTUP_MODE = os.getenv(_OPT_IN)
+
 
 @pytest.fixture
 def metric_received() -> Event:
@@ -68,7 +71,13 @@ def receiver(
             }.get(
                 route, [{"id": 91824, "title": "Sample Title", "path": "/media/sample"}]
             )
-            if (
+            if self.path.startswith("/incomplete/"):
+                self.send_response(200)
+                self.send_header("Content-Length", "5")
+                self.end_headers()
+            elif self.path.startswith("/unavailable/"):
+                self.respond({}, 503)
+            elif (
                 route == "rename"
                 and self.path.startswith("/preview/")
                 and self.path not in requests
@@ -155,6 +164,7 @@ def receiver(
                 "LOG_LEVEL": "DEBUG",
                 "CONFIG_DIR": ".",
                 "NO_PROXY": "*",
+                **({_OPT_IN: _STARTUP_MODE} if _STARTUP_MODE is not None else {}),
             },
             clear=True,
         )
@@ -772,13 +782,12 @@ def test_generated_arr_clients_export_only_safe_http_spans(
             "renamarr.command.id",
             "renamarr.media.title",
             "renamarr.media.path",
-            "http.method",
-            "http.status_code",
             "http.request.method",
             "http.response.status_code",
             "error.type",
         }
-        code = fields.get("http.status_code") or fields["http.response.status_code"]
+        assert fields["http.request.method"].string_value == method
+        code = fields["http.response.status_code"]
         failed = "/sonarr/" in path and "/rename" in path
         assert code.int_value == (400 if failed else 200)
         if failed:
@@ -799,7 +808,7 @@ def test_generated_arr_clients_export_only_safe_http_spans(
             assert parent.name == "renamarr.analysis"
 
 
-def test_error_producers_export_transport_and_application_types(
+def test_http_response_and_transport_status(
     receiver: dict[str, list[bytes]], mocker: MockerFixture
 ) -> None:
     connect = connection.create_connection
@@ -810,8 +819,12 @@ def test_error_producers_export_transport_and_application_types(
         return connect(address, *args, **kwargs)
 
     mocker.patch.object(connection, "create_connection", fail_arr)
+    endpoint = os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"]
     with (
-        telemetry(TelemetrySettings(traces=True)) as signals,
+        telemetry(TelemetrySettings(traces=True, full_trace=True)) as signals,
+        bound_contextvars(service="sonarr", instance="synthetic"),
+        arr_api_call.set(ArrOperation.FILE_PREVIEW),
+        urllib3.PoolManager() as client,
         pytest.raises(ValueError, match="synthetic scan failure"),
         operation_span(
             signals.tracer,
@@ -819,26 +832,59 @@ def test_error_producers_export_transport_and_application_types(
             {"renamarr.service": "sonarr", "renamarr.dry_run": False},
         ),
     ):
+        assert os.getenv(_OPT_IN) == _STARTUP_MODE
+        with arr_destination.set(endpoint):
+            for prefix in ("ok", "private/sonarr", "unavailable"):
+                client.request(
+                    "GET", f"{endpoint}/{prefix}/api/v3/rename", retries=False
+                )
+            with pytest.raises(urllib3.exceptions.ProtocolError):
+                client.request(
+                    "GET",
+                    f"{endpoint}/incomplete/api/v3/rename",
+                    retries=False,
+                    preload_content=False,
+                )
         with (
-            bound_contextvars(service="sonarr", instance="synthetic"),
             arr_destination.set("http://arr.test"),
-            arr_api_call.set(ArrOperation.FILE_PREVIEW),
-            urllib3.PoolManager() as client,
             pytest.raises(urllib3.exceptions.NewConnectionError),
         ):
             client.request("GET", "http://arr.test/api/v3/rename", retries=False)
         raise ValueError("synthetic scan failure")
 
-    errors = {
-        span.name: field.value.string_value
+    assert os.getenv(_OPT_IN) == _STARTUP_MODE
+    spans = [
+        span
         for body in receiver["/v1/traces"]
         for resource in ExportTraceServiceRequest.FromString(body).resource_spans
         for scope in resource.scope_spans
         for span in scope.spans
-        for field in span.attributes
-        if field.key == "error.type"
-    }
-    assert errors == {
-        "GET /api/v3/rename": "transport_error",
-        "renamarr.scan": "ValueError",
-    }
+    ]
+    *requests, scan = spans
+    assert scan.name == "renamarr.scan"
+    assert {a.key: a.value.string_value for a in scan.attributes}[
+        "error.type"
+    ] == "ValueError"
+    expected = [
+        (200, None),
+        (400, "400"),
+        (503, "503"),
+        (200, "transport_error"),
+        (None, "transport_error"),
+    ]
+    for span, (status, error) in zip(requests, expected, strict=True):
+        assert span.name == "GET /api/v3/rename"
+        assert not span.events and not span.status.message
+        fields = {a.key: a.value for a in span.attributes}
+        assert fields["http.request.method"].string_value == "GET"
+        assert {"http.method", "http.status_code"}.isdisjoint(fields)
+        if status is None:
+            assert "http.response.status_code" not in fields
+        else:
+            assert fields["http.response.status_code"].int_value == status
+        if error is None:
+            assert span.status.code == span.status.STATUS_CODE_UNSET
+            assert "error.type" not in fields
+        else:
+            assert span.status.code == span.status.STATUS_CODE_ERROR
+            assert fields["error.type"].string_value == error

@@ -235,6 +235,12 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
                 for key, value in (span.attributes or {}).items()
                 if key in _HTTP_FIELDS
             }
+            for legacy, canonical in (
+                ("http.method", "http.request.method"),
+                ("http.status_code", "http.response.status_code"),
+            ):
+                if legacy in attributes:
+                    attributes.setdefault(canonical, attributes.pop(legacy))
             attributes["url.template"] = call.route
             attributes["renamarr.operation"] = call.operation
             attributes.update(server_attributes())
@@ -244,9 +250,7 @@ class RenamarrSpanProcessor(BatchSpanProcessor):
                 if isinstance(value := context.get(key), str):
                     attributes[f"renamarr.{key}"] = redact(value)
             if span.status.status_code == StatusCode.ERROR:
-                status = attributes.get(
-                    "http.response.status_code", attributes.get("http.status_code")
-                )
+                status = attributes.get("http.response.status_code")
                 attributes["error.type"] = (
                     str(status)
                     if isinstance(status, int) and status >= 400

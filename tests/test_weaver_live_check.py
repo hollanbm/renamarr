@@ -88,7 +88,13 @@ def test_delivery_findings_are_counted_once_across_replays(
     record.attributes.add(key="renamarr.dry_run").value.bool_value = True
     body = request.SerializeToString()
     shared_notice = ("not_stable", "renamarr.service")
-    shared_exception = _span("renamarr.http.client", "deprecated", "http.method", "GET")
+    shared_exception = _span(
+        "renamarr.http.client",
+        "undefined_enum_variant",
+        "error.type",
+        "400",
+        attributes={"http.response.status_code": 400},
+    )
 
     def delivery(args: list[str], plugins: list[live.Captures]) -> int:
         item = mocker.Mock(
@@ -178,9 +184,9 @@ def test_delivery_findings_are_counted_once_across_replays(
         assert [
             line
             for line in unescape(output).splitlines()
-            if "<code>deprecated</code> | <code>http.method</code>" in line
+            if "<code>undefined_enum_variant</code> | <code>error.type</code>" in line
         ] == [
-            "| Exception | <code>span</code> | <code>deprecated</code> | <code>http.method</code> | 1 |"
+            "| Exception | <code>span</code> | <code>undefined_enum_variant</code> | <code>error.type</code> | 1 |"
         ]
         assert (
             "Exception | <code>span</code> | <code>illegal_namespace</code> | <code>renamarr.command.id</code>"
@@ -390,7 +396,8 @@ def _span(
 @pytest.mark.parametrize(
     ("owner", "reason", "field", "value", "attrs", "expected"),
     [
-        ("renamarr.http.client", "deprecated", "http.status_code", 200, {}, True),
+        ("renamarr.http.client", "deprecated", "http.status_code", 200, {}, False),
+        ("renamarr.http.client", "deprecated", "http.method", "GET", {}, False),
         ("renamarr.item", "deprecated", "http.method", "GET", {}, False),
         (
             "renamarr.http.client",
@@ -432,7 +439,7 @@ def _span(
             "undefined_enum_variant",
             "error.type",
             "400",
-            {"http.status_code": 400},
+            {"http.response.status_code": 400},
             True,
         ),
         (
@@ -464,7 +471,7 @@ def _span(
             "undefined_enum_variant",
             "error.type",
             "400",
-            {"http.status_code": 400, "http.response.status_code": 500},
+            {"http.status_code": 500, "http.response.status_code": 400},
             False,
         ),
         (
@@ -472,7 +479,7 @@ def _span(
             "undefined_enum_variant",
             "error.type",
             "400",
-            {"http.status_code": "400"},
+            {"http.response.status_code": "400"},
             False,
         ),
         (
@@ -480,7 +487,7 @@ def _span(
             "undefined_enum_variant",
             "error.type",
             "600",
-            {"http.status_code": 600},
+            {"http.response.status_code": 600},
             False,
         ),
         (
@@ -557,7 +564,7 @@ def test_incomplete_or_ambiguous_span_evidence_fails(
         "undefined_enum_variant",
         "error.type",
         "400" if change != "wrong-app-kind" else "ValueError",
-        attributes={"http.status_code": 400, "renamarr.outcome": "failed"},
+        attributes={"http.response.status_code": 400, "renamarr.outcome": "failed"},
     )
     span = sample["span"]
     match_info = span["live_check_result"]["match_info"]
@@ -575,7 +582,7 @@ def test_incomplete_or_ambiguous_span_evidence_fails(
         case "duplicate-field":
             span["attributes"].append(entry)
         case "wrong-owner-field":
-            node["context"]["attribute_key"] = "http.status_code"
+            node["context"]["attribute_key"] = "http.response.status_code"
         case "unknown-reason":
             node["id"] = "not_deprecated"
         case "wrong-signal":
