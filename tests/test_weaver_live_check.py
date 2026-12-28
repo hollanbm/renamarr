@@ -72,7 +72,7 @@ def _report(
 
 
 @pytest.mark.parametrize("ci", [True, False])
-def test_reports_findings_separately_from_control(
+def test_delivery_findings_are_counted_once_across_replays(
     ci: bool, mocker: MockerFixture, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     summary = tmp_path / "summary"
@@ -87,6 +87,8 @@ def test_reports_findings_separately_from_control(
     record = resource.scope_logs.add().log_records.add()
     record.attributes.add(key="renamarr.dry_run").value.bool_value = True
     body = request.SerializeToString()
+    shared_notice = ("not_stable", "renamarr.service")
+    shared_exception = _span("renamarr.http.client", "deprecated", "http.method", "GET")
 
     def delivery(args: list[str], plugins: list[live.Captures]) -> int:
         item = mocker.Mock(
@@ -112,10 +114,10 @@ def test_reports_findings_separately_from_control(
         "_replay",
         side_effect=[
             _report(
-                ("not_stable", "renamarr.service"),
+                shared_notice,
                 ("opt_in_attribute_not_present", "renamarr.instance"),
                 samples=(
-                    _span("renamarr.http.client", "deprecated", "http.method", "GET"),
+                    shared_exception,
                     _span(
                         "renamarr.command.wait",
                         "illegal_namespace",
@@ -128,7 +130,7 @@ def test_reports_findings_separately_from_control(
             else _report(),
             _report(),
             _report(("type_mismatch", "renamarr.dry_run"), signal_type="log"),
-            _report(),
+            _report(shared_notice, samples=(shared_exception,)) if ci else _report(),
             _report(
                 ("required_attribute_not_present", "service.name"),
                 signal_type="resource",
@@ -148,6 +150,9 @@ def test_reports_findings_separately_from_control(
     expected = [("/v1/traces", b"trace"), ("/v1/logs", body)]
     assert replay.call_args_list[:2] == [mocker.call(expected)] * 2
     assert b"invalid" in replay.call_args_list[2].args[0][0][1]
+    assert replay.call_args_list[3] == mocker.call(
+        expected + [("/v1/metrics", b"metrics")]
+    )
     assert replay.call_args_list[-1] == mocker.call([("/v1/metrics", b"metrics")] * 2)
     resource_control = ExportLogsServiceRequest.FromString(
         replay.call_args_list[-2].args[0][0][1]
@@ -160,12 +165,23 @@ def test_reports_findings_separately_from_control(
     assert "<code>type_mismatch</code> | <code>renamarr.dry_run</code>" not in unescape(
         output
     )
+    assert "Namespace-free replay failures" not in output
     if ci:
         assert summary.read_text() == output
-        assert (
-            "Exception | <code>span</code> | <code>deprecated</code> | <code>http.method</code>"
-            in unescape(output)
-        )
+        assert [
+            line
+            for line in unescape(output).splitlines()
+            if "<code>not_stable</code> | <code>renamarr.service</code>" in line
+        ] == [
+            "| <code>span</code> | <code>not_stable</code> | <code>renamarr.service</code> | 1 |"
+        ]
+        assert [
+            line
+            for line in unescape(output).splitlines()
+            if "<code>deprecated</code> | <code>http.method</code>" in line
+        ] == [
+            "| Exception | <code>span</code> | <code>deprecated</code> | <code>http.method</code> | 1 |"
+        ]
         assert (
             "Exception | <code>span</code> | <code>illegal_namespace</code> | <code>renamarr.command.id</code>"
             in unescape(output)
@@ -247,10 +263,17 @@ def test_unexpected_findings_fail_after_writing_the_summary(
     assert isinstance(failure.value.code, str)
     output = capsys.readouterr().out
     assert summary.read_text() == output
-    assert (
-        f"Failure | <code>{signal}</code> | <code>{finding}</code> | "
-        f"<code>{field or live._METRIC_PROPERTIES[finding]}</code>"
-    ) in unescape(output)
+    row = f"<code>{signal}</code> | <code>{finding}</code> | <code>{field or live._METRIC_PROPERTIES[finding]}</code>"
+    delivery, _, namespace = unescape(output).partition(
+        "### Namespace-free replay failures"
+    )
+    if replay_index == 3:
+        assert row not in delivery
+        assert f"| {row} | 1 |" in namespace
+        assert f"Namespace-free replay / {signal} {finding}" in failure.value.code
+    else:
+        assert f"| Failure | {row} | 1 |" in delivery
+        assert not namespace
     assert "All synthetic resources, spans and logs matched" not in output
 
 
@@ -581,17 +604,23 @@ def test_control_requires_service_name_on_the_resource() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "namespace_free", [False, True], ids=["delivery", "namespace-free"]
+)
 def test_live_report_keeps_dynamic_labels_in_cells_and_on_one_stderr_line(
     tmp_path: Path,
+    namespace_free: bool,
 ) -> None:
     summary = tmp_path / "summary"
     summary.write_text("Previous step\n")
     finding = ("span", "pipe | tick `\nnext\x1b", "[field]: * |", False)
+    payload = repr({finding: 1})
+    arguments = f"{{}}, namespace_free={payload}" if namespace_free else payload
     result = subprocess.run(
         [
             sys.executable,
             "-c",
-            f"from scripts.weaver_live_check import _report; _report({{{finding!r}: 1}})",
+            f"from scripts.weaver_live_check import _report; _report({arguments})",
         ],
         env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
         capture_output=True,
@@ -599,11 +628,14 @@ def test_live_report_keeps_dynamic_labels_in_cells_and_on_one_stderr_line(
         check=False,
     )
     assert result.returncode == 1
-    expected = "| Failure | <code>span</code> | <code>pipe &#124; tick &#96;&#92;nnext&#92;x1b</code> | <code>&#91;field&#93;&#58; &#42; &#124;</code> | 1 |"
-    assert expected.replace(":", r"\x3a") in result.stdout.splitlines()
+    category = "" if namespace_free else "Failure | "
+    expected = f"| {category}<code>span</code> | <code>pipe &#124; tick &#96;&#92;nnext&#92;x1b</code> | <code>&#91;field&#93;&#58; &#42; &#124;</code> | 1 |"
+    assert expected in result.stdout.splitlines()
+    assert ("### Namespace-free replay failures" in result.stdout) is namespace_free
+    source = "Namespace-free replay / " if namespace_free else ""
     assert result.stderr.splitlines() == [
         "Unexpected Weaver findings:",
-        r"- span pipe | tick `\nnext\x1b on \x5bfield]\x3a * |",
+        rf"- {source}span pipe | tick `\nnext\x1b on \x5bfield]\x3a * |",
     ]
     assert summary.read_text().startswith("Previous step\n")
     assert expected in summary.read_text().splitlines()

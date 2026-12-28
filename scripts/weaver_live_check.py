@@ -411,7 +411,7 @@ def _assess(
     return findings
 
 
-def _report(findings: Findings) -> None:
+def _report(findings: Findings, *, namespace_free: Findings | None = None) -> None:
     success = [
         "All synthetic resources, spans and logs matched, including runs with exclusions.",
         "Negative control detected `type_mismatch` on `renamarr.dry_run`.",
@@ -426,19 +426,31 @@ def _report(findings: Findings) -> None:
         "| --- | --- | --- | --- | ---: |",
     ]
     details = []
+    namespace_rows = []
     failures = []
-    for (signal, finding, field, exception), count in sorted(findings.items()):
-        notices = (
-            _TRACE_AND_LOG_NOTICES if signal in {"span", "log"} else _METRIC_NOTICES
-        )
-        row = f"{table_code(signal)} | {table_code(finding)} | {table_code(field)} | {count} |"
-        if finding in notices:
-            details.append(f"| {row}")
-        elif exception:
-            lines.append(f"| Exception | {row}")
-        else:
-            lines.append(f"| Failure | {row}")
-            failures.append(one_line(f"- {signal} {finding} on {field}"))
+    for results, independent in (
+        (findings, False),
+        (namespace_free or Counter(), True),
+    ):
+        for (signal, finding, field, exception), count in sorted(results.items()):
+            notices = (
+                _TRACE_AND_LOG_NOTICES if signal in {"span", "log"} else _METRIC_NOTICES
+            )
+            advisory = finding in notices
+            if independent and (advisory or exception):
+                continue
+            row = f"{table_code(signal)} | {table_code(finding)} | {table_code(field)} | {count} |"
+            if advisory:
+                details.append(f"| {row}")
+            elif exception:
+                lines.append(f"| Exception | {row}")
+            else:
+                if independent:
+                    namespace_rows.append(f"| {row}")
+                else:
+                    lines.append(f"| Failure | {row}")
+                source = "Namespace-free replay / " if independent else ""
+                failures.append(one_line(f"- {source}{signal} {finding} on {field}"))
     if details:
         lines.extend(
             [
@@ -450,6 +462,17 @@ def _report(findings: Findings) -> None:
                 *details,
                 "",
                 "</details>",
+            ]
+        )
+    if namespace_rows:
+        lines.extend(
+            [
+                "",
+                "### Namespace-free replay failures",
+                "",
+                "| Signal | Finding | Field | Replay count |",
+                "| --- | --- | --- | ---: |",
+                *namespace_rows,
             ]
         )
     header = ["## Weaver live-check", ""]
@@ -509,7 +532,7 @@ def _main() -> None:
     ), "Expected missing service.name on the resource control"
     metrics = _assess(captures.metrics, mode="metrics", required_resources=required)
     _check_metrics()
-    _report(standard + excluded + without_namespace + metrics)
+    _report(standard + excluded + metrics, namespace_free=without_namespace)
 
 
 if __name__ == "__main__":
