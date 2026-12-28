@@ -55,6 +55,7 @@ jobs:
     timeout-minutes: 10
     env:
       MISE_TASK_RUN_AUTO_INSTALL: 'false'
+      SEMCONV_RELEASES: https://github.com/open-telemetry/semantic-conventions/releases/download
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -66,6 +67,73 @@ jobs:
         with:
           version: 2026.12.18
           install_args: python uv github:open-telemetry/weaver
+
+      - name: Identify pinned registry releases
+        id: pins
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |-
+          read_pin() {
+            local schema version
+            schema=$(yq -er '.dependencies[0].schema_url' "$2")
+            [[ $schema =~ ^https://opentelemetry\.io/schemas/semconv-dev/([0-9]+\.[0-9]+\.[0-9]+)-dev$ ]]
+            version=${BASH_REMATCH[1]}
+            [[ $(yq -er '.dependencies[0].registry_path' "$2") == "$SEMCONV_RELEASES/v$version/manifest-dev.yaml" ]]
+            echo "$1=$version" >> "$GITHUB_OUTPUT"
+          }
+
+          manifest=otel/semantic-conventions/manifest.yaml
+          read_pin current "$manifest"
+          if [[ -n $BASE ]] && git ls-tree --name-only "$BASE" -- "$manifest" | grep -q .; then
+            git show "$BASE:$manifest" > "$RUNNER_TEMP/base.yaml"
+            read_pin base "$RUNNER_TEMP/base.yaml"
+          fi
+
+      - name: Restore the upstream registry
+        id: registry
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/semconv/${{ steps.pins.outputs.current }}
+          key: weaver-semconv-dev-v1-${{ steps.pins.outputs.current }}
+
+      - name: Restore the previous registry for a dependency change
+        id: baseline
+        if: steps.pins.outputs.base && steps.pins.outputs.base != steps.pins.outputs.current
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/semconv/${{ steps.pins.outputs.base }}
+          key: weaver-semconv-dev-v1-${{ steps.pins.outputs.base }}
+
+      - name: Resolve Weaver dependencies from local releases
+        shell: bash
+        env:
+          CURRENT: ${{ steps.pins.outputs.current }}
+          BASE: ${{ steps.pins.outputs.base }}
+          CURRENT_HIT: ${{ steps.registry.outputs.cache-hit }}
+          BASE_HIT: ${{ steps.baseline.outputs.cache-hit }}
+        run: |-
+          prepare_registry() {
+            local dir="$RUNNER_TEMP/semconv/$1" url="$SEMCONV_RELEASES/v$1"
+            local schema="https://opentelemetry.io/schemas/semconv-dev/$1-dev"
+            uv run --locked --no-sync python -m scripts.weaver_download "$url" "$dir" "$2"
+
+            [[ $(yq -er '.schema_url' "$dir/manifest-dev.yaml") == "$schema" ]]
+            [[ $(yq -er '.schema_url' "$dir/registry-dev.yaml") == "$schema" ]]
+            [[ $(yq -er '.resolved_registry_uri' "$dir/manifest-dev.yaml") == "$url/registry-dev.yaml" ]]
+            REGISTRY="$dir/registry-dev.yaml" yq '.resolved_registry_uri = strenv(REGISTRY)' \
+              "$dir/manifest-dev.yaml" > "$RUNNER_TEMP/$1.yaml"
+            printf '"%s" = "%s"\n' "$schema" "$RUNNER_TEMP/$1.yaml" >> "$RUNNER_TEMP/overrides.toml"
+          }
+
+          # Weaver's download directory is temporary. Override each schema for both sides of the diff.
+          printf '\n[resolve.schema_url_overrides]\n' > "$RUNNER_TEMP/overrides.toml"
+          prepare_registry "$CURRENT" "$CURRENT_HIT"
+          if [[ -n $BASE && $BASE != "$CURRENT" ]]; then
+            prepare_registry "$BASE" "$BASE_HIT"
+          fi
+          # The OTLP replay passes --config, which disables .weaver.toml discovery.
+          tee -a .weaver.toml otel/live-check.toml < "$RUNNER_TEMP/overrides.toml" > /dev/null
 
       - name: Validate the telemetry registry
         run: mise run telemetry-check
@@ -84,6 +152,13 @@ jobs:
 
       - name: Assess synthetic OTLP delivery
         run: mise run telemetry-live-check
+
+      - name: Save the validated upstream registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.registry.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/semconv/${{ steps.pins.outputs.current }}
+          key: ${{ steps.registry.outputs.cache-primary-key }}
 
   # Formatting covers the whole repository regardless of the path filters.
   formatting:
