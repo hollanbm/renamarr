@@ -1,0 +1,73 @@
+name: Support request
+description: Get help setting up or troubleshooting Renamarr in Docker.
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For setup questions, skip any optional fields that don't apply.
+        You can also check [common problems](https://hollanbm.github.io/renamarr/docs/operations/troubleshooting/).
+
+        **Issues are public.** Never post full files, credentials, `.env` contents or Docker secrets.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe your goal and where you need help.
+    validations:
+      required: true
+  - type: input
+    id: host-os
+    attributes:
+      label: Docker host OS
+      description: Give the operating system and version of the machine running Docker, or enter "unknown".
+    validations:
+      required: true
+  - type: input
+    id: renamarr-version
+    attributes:
+      label: Renamarr version or image tag
+      description: |
+        Enter the version or [image tag](https://hollanbm.github.io/renamarr/docs/operations/docker/) you use or plan to use.
+        Enter "unknown" if you're unsure.
+    validations:
+      required: true
+  - type: textarea
+    id: actual-result
+    attributes:
+      label: What happened?
+      description: If you tried running Renamarr, describe what you saw.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps tried
+      description: List the steps you took in order, including any troubleshooting.
+  - type: input
+    id: arr-versions
+    attributes:
+      label: Sonarr and Radarr versions
+      description: Give the version of each app you use, or enter "unknown".
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: |
+        Share only the [log lines](https://hollanbm.github.io/renamarr/docs/configuration/logging/) around the problem.
+        Replace API keys, tokens, passwords, private URLs and personal details with `REDACTED`.
+      render: text
+  - type: textarea
+    id: compose
+    attributes:
+      label: Redacted Renamarr Compose service
+      description: |
+        If you use [Docker Compose](https://hollanbm.github.io/renamarr/docs/getting-started/installation/), paste only the Renamarr service, including volume mounts.
+        Replace sensitive environment values and private parts of host paths with `REDACTED`. Omit Docker secrets and `.env` contents.
+      render: yaml
+  - type: textarea
+    id: config
+    attributes:
+      label: Redacted config.yml excerpt
+      description: |
+        Paste only the [configuration](https://hollanbm.github.io/renamarr/docs/configuration/) settings relevant to your question.
+        Replace API keys, tokens, passwords, private URLs and personal details with `REDACTED`.
+      render: yaml
