@@ -107,7 +107,9 @@ def _download(url: str, output: Path) -> None:
             f"Registry download HTTP {status}, curl {result.returncode}",
             file=sys.stderr,
         )
-        if result.returncode not in (0, 28):
+        if result.returncode not in (0, 28) and not (
+            result.returncode == 18 and status in _TRANSIENT
+        ):
             break
         if result.returncode == 28 and status < 400:
             delay = 2**attempt
