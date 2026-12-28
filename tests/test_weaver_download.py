@@ -29,7 +29,7 @@ def release(mocker: MockerFixture) -> Iterator[Release]:
             if "?" not in self.path:
                 requests.append(self.path)
                 self.send_response(302)
-                self.send_header("Location", self.path + "?private-redirect")
+                self.send_header("Location", "/download?private-redirect")
                 self.send_header("Retry-After", "500")
                 self.send_header("X-RateLimit-Remaining", "0")
                 self.end_headers()
