@@ -73,6 +73,20 @@ def release(mocker: MockerFixture) -> Iterator[Release]:
         (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "bad"}, b"", 1),
         (403, {}, b"API rate limit exceeded", 1),
         (403, {}, b"You have exceeded a secondary rate limit.", 60),
+        (403, {"Retry-After": "2"}, b"secondary rate limit", 60),
+        (403, {"Retry-After": "90"}, b"secondary rate limit", 90),
+        (429, {"Retry-After": "2"}, b"secondary rate limit", 60),
+        (429, {"Retry-After": "90"}, b"secondary rate limit", 90),
+        (
+            429,
+            {
+                "Retry-After": "2",
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": "1080",
+            },
+            b"secondary rate limit",
+            80,
+        ),
         (429, {"Retry-After": "Thu, 01 Jan 1970 00:16:45 GMT"}, b"", 5),
         (429, {"Retry-After": "Thursday, 01-Jan-70 00:16:45 GMT"}, b"", 5),
         (429, {"Retry-After": "Thu Jan  1 00:16:45 1970"}, b"", 5),
@@ -160,7 +174,29 @@ def test_rfc850_year_rolls_back_only_beyond_fifty_years(
     assert download._retry_after(value) == timestamp - 1000
 
 
-def test_over_budget_delay_logs_only_validated_headers(
+@pytest.mark.parametrize("status", [403, 429])
+def test_secondary_limit_wait_must_fit_remaining_budget(
+    release: Release, tmp_path: Path, mocker: MockerFixture, status: int
+) -> None:
+    url, responses, requests = release
+    responses.append((status, {"Retry-After": "2"}, b"secondary rate limit"))
+    mocker.patch.object(download, "monotonic", side_effect=[0, 0, 60, 120])
+    sleep = mocker.patch.object(download, "sleep")
+    with pytest.raises(SystemExit, match="Registry download failed"):
+        download._prepare(url, tmp_path, "false")
+    sleep.assert_not_called()
+    assert requests == ["/manifest-dev.yaml"]
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("status", "retry_after", "seconds"),
+    [(404, "2", 2), (429, "Thu, 01 Jan 1970 00:18:40 GMT", 120)],
+)
+def test_terminal_http_error_logs_only_validated_headers(
+    status: int,
+    retry_after: str,
+    seconds: int,
     release: Release,
     tmp_path: Path,
     mocker: MockerFixture,
@@ -168,19 +204,19 @@ def test_over_budget_delay_logs_only_validated_headers(
 ) -> None:
     url, responses, requests = release
     headers = {
-        "Retry-After": "Thu, 01 Jan 1970 00:18:40 GMT",
+        "Retry-After": retry_after,
         "X-RateLimit-Remaining": "5",
         "X-RateLimit-Reset": "1005",
         "X-Other": "private-header",
     }
-    responses.append((429, headers, b"private-body"))
+    responses.append((status, headers, b"private-body"))
     sleep = mocker.patch.object(download, "sleep")
     with pytest.raises(SystemExit, match="Registry download failed"):
         download._prepare(url, tmp_path, "false")
     sleep.assert_not_called()
     assert requests == ["/manifest-dev.yaml"]
     log = capsys.readouterr().err
-    assert "retry-after=120" in log
+    assert f"retry-after={seconds}" in log
     assert "remaining=5" in log
     assert "reset=1005" in log
     assert "private" not in log
