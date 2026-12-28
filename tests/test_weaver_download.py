@@ -94,6 +94,7 @@ def release(mocker: MockerFixture) -> Iterator[Release]:
         (429, {"Retry-After": "invalid"}, b"secondary rate limit", 60),
         (408, {}, b"", 1),
         (503, {"Retry-After": "6"}, b"", 6),
+        (503, {"Content-Length": "12", "Retry-After": "6"}, b"short", 6),
     ],
 )
 def test_retries_only_the_failed_transfer(
