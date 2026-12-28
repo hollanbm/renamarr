@@ -78,6 +78,7 @@ def _download(url: str, output: Path) -> None:
         remaining = deadline - monotonic()
         if remaining <= 0:
             break
+        output.write_bytes(b"")
         try:
             result = subprocess.run(
                 [
