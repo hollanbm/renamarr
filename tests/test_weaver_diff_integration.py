@@ -24,6 +24,12 @@ sample_type = "resource"
 when = 'true'
 attribute_groups = ["renamarr.resource"]
 """
+_LOG_BINDING = _BINDING.replace("renamarr.resource", "renamarr.log").replace(
+    'sample_type = "resource"', 'sample_type = "log"'
+)
+_STRICT_LOG_BINDING = _LOG_BINDING.replace(
+    "attribute_groups", "strict_attribute_groups"
+)
 
 
 def _registry(case: str) -> dict[str, object]:
@@ -47,6 +53,14 @@ def _registry(case: str) -> dict[str, object]:
         }
     ]
     optional = {"ref": "renamarr.fixture.state", "requirement_level": "recommended"}
+    log_requirements = {
+        "log_optional": "recommended",
+        "log_recommended_details": {"recommended": "When useful"},
+        "log_opt_in_details": {"opt_in": "When enabled"},
+        "log_conditional_details": {"conditionally_required": "When configured"},
+        "log_required": "required",
+    }
+    log_level = log_requirements.get(case)
     metrics = [
         {
             "name": "renamarr.fixture.total" if case == "rename" else _METRIC,
@@ -78,7 +92,9 @@ def _registry(case: str) -> dict[str, object]:
                 "visibility": "public",
                 "brief": "Synthetic logs",
                 "stability": "development",
-                "attributes": [optional] if case == "log_optional" else [],
+                "attributes": [{**optional, "requirement_level": log_level}]
+                if log_level
+                else [],
             },
             {
                 "id": "renamarr.resource",
@@ -148,13 +164,14 @@ def _compare(
     )
     definitions.write_text(json.dumps(_registry(candidate)))
     config.write_text(new_binding)
+    summary = repository / "job-summary.md"
     result = subprocess.run(
         [sys.executable, "-m", "scripts.weaver_diff"],
         cwd=repository,
         env={
             **os.environ,
             "TELEMETRY_BASE": "HEAD",
-            "GITHUB_STEP_SUMMARY": "",
+            "GITHUB_STEP_SUMMARY": str(summary),
             "PYTHONPATH": str(_ROOT),
         },
         capture_output=True,
@@ -162,7 +179,7 @@ def _compare(
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    body = result.stdout.removeprefix("## Telemetry registry changes\n\n").strip()
+    body = summary.read_text().removeprefix("## Telemetry registry changes\n\n").strip()
     if body == "No telemetry contract changes detected.":
         return {}
     return {
@@ -283,3 +300,95 @@ def test_real_weaver_validator_binding(
         assert "across traces, logs and metrics" in sections[_VALIDATOR]
     else:
         assert not sections
+
+
+@pytest.mark.parametrize(
+    ("candidate", "section", "display"),
+    [
+        ("log_recommended_details", _ADDITIONS, "{'recommended': 'When useful'}"),
+        ("log_opt_in_details", _ADDITIONS, "{'opt_in': 'When enabled'}"),
+        (
+            "log_conditional_details",
+            _REVIEW,
+            "{'conditionally_required': 'When configured'}",
+        ),
+    ],
+)
+def test_real_weaver_log_requirement_objects(
+    repository: Path, candidate: str, section: str, display: str
+) -> None:
+    sections = _compare(repository, "plain", candidate)
+    assert sections.keys() == {section}
+    assert (
+        f"group renamarr.log / requirement renamarr.fixture.state / absent → {display}"
+        in sections[section]
+    )
+
+
+def _live_log_requirement_count(repository: Path, binding: str) -> int:
+    (repository / "otel/live-check.toml").write_text(binding)
+    report = subprocess.check_output(
+        [
+            "weaver",
+            "registry",
+            "live-check",
+            "--v2",
+            "--registry",
+            "otel/semantic-conventions",
+            "--config",
+            "otel/live-check.toml",
+            "--input-source",
+            "stdin",
+            "--format",
+            "jsonl",
+            "--fail-on",
+            "none",
+        ],
+        cwd=repository,
+        input=json.dumps(
+            [{"log": {"event_name": "", "body": "Synthetic log"}}]
+        ).encode(),
+        stderr=subprocess.PIPE,
+    )
+    stats = json.loads(report.splitlines()[-1])
+    return stats["advice_type_counts"].get("required_attribute_not_present", 0)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "counts"),
+    [
+        ("", _LOG_BINDING, (0, 0)),
+        (_LOG_BINDING, _STRICT_LOG_BINDING, (0, 1)),
+        (
+            _STRICT_LOG_BINDING,
+            _STRICT_LOG_BINDING.replace("when = 'true'\n", ""),
+            (1, 1),
+        ),
+    ],
+    ids=["ordinary-log-binding", "ordinary-to-strict", "explicit-true-to-omitted"],
+)
+def test_real_weaver_log_matcher_enforcement(
+    repository: Path, before: str, after: str, counts: tuple[int, int]
+) -> None:
+    sections = _compare(
+        repository,
+        "log_required",
+        "log_required",
+        old_binding=before,
+        new_binding=after,
+    )
+    assert (
+        tuple(
+            _live_log_requirement_count(repository, binding)
+            for binding in (before, after)
+        )
+        == counts
+    )
+    if counts == (0, 1):
+        assert sections.keys() == {_VALIDATOR}
+        assert (
+            "renamarr.log / sample_type = 'log' / when = 'true' / "
+            "renamarr.log / newly required: renamarr.fixture.state"
+        ) in sections[_VALIDATOR]
+    else:
+        assert sections == {}

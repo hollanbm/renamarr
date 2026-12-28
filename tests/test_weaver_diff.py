@@ -148,29 +148,57 @@ def test_removals_renames_and_changes_to_existing_fields_need_review(
     assert "requirement renamarr.instance / required → opt_in" in summary
 
 
-def test_diff_report_keeps_dynamic_labels_on_one_line(
-    mocker: MockerFixture, capsys: pytest.CaptureFixture[str], tmp_path: Path
+def test_diff_report_keeps_dynamic_labels_and_predicates_inert_in_console(
+    mocker: MockerFixture,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
+    diff._MATCHERS.write_text("""
+[[live-check.matchers]]
+id = "example"
+sample_type = "log"
+when = 'attributes["label"] == "sample: text"'
+strict_attribute_groups = ["bound"]
+""")
     summary = tmp_path / "summary"
     summary.write_text("Previous step\n")
     mocker.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)})
-    mocker.patch.object(diff, "_summary", side_effect=lambda _: diff._compare(tmp_path))
-    mocker.patch.object(diff, "_fields", return_value={})
+    mocker.patch.object(
+        diff, "_summary", side_effect=lambda _: diff._compare(tmp_path / "base")
+    )
+    mocker.patch.object(
+        diff,
+        "_fields",
+        return_value={"group bound": {"requirement fixture.field": "required"}},
+    )
     mocker.patch(
         "subprocess.check_output",
         return_value=json.dumps(
             {
                 "changes": {
-                    "metrics": [{"type": "added", "name": "pipe | tick `\nnext\x1b"}]
+                    "metrics": [
+                        {
+                            "type": "added",
+                            "name": "pipe | tick ` [label]: text\nnext\x1b",
+                        }
+                    ]
                 }
             }
         ),
     )
     diff._main()
     captured = capsys.readouterr()
-    assert captured.out.endswith("    metrics / added / pipe | tick `\\nnext\\x1b\n")
+    assert (
+        r"metrics / added / pipe | tick ` \x5blabel]\x3a text\nnext\x1b" in captured.out
+    )
+    assert r'attributes\x5b"label"] == "sample\x3a text"' in captured.out
     assert not captured.err
-    assert summary.read_text() == "Previous step\n" + captured.out
+    markdown = summary.read_text()
+    assert markdown.startswith("Previous step\n")
+    assert r"metrics / added / pipe | tick ` [label]: text\nnext\x1b" in markdown
+    assert 'attributes["label"] == "sample: text"' in markdown
 
 
 @pytest.mark.parametrize(
@@ -223,7 +251,7 @@ def test_matcher_binding_requires_only_added_required_fields(
 id = "fixture"
 sample_type = "resource"
 when = "true"
-attribute_groups = ["bound"]
+strict_attribute_groups = ["bound"]
 [[live-check.matchers]]
 id = "no-group"
 sample_type = "span"
@@ -254,6 +282,35 @@ signal = "fixture.span"
     assert "group bound / requirement new / recommended → required" in contract
     assert "fixture / sample_type" not in contract
     assert "fixture / sample_type" in validator
+
+
+def test_only_the_renamarr_resource_checker_enforces_an_ordinary_binding(
+    tmp_path: Path,
+) -> None:
+    matcher = tmp_path / "matcher.toml"
+    matcher.write_text("""
+[[live-check.matchers]]
+id = "renamarr.resource"
+sample_type = "resource"
+attribute_groups = ["renamarr.resource"]
+
+[[live-check.matchers]]
+id = "other.resource"
+sample_type = "resource"
+attribute_groups = ["renamarr.resource"]
+
+[[live-check.matchers]]
+id = "renamarr.log"
+sample_type = "log"
+attribute_groups = ["renamarr.log"]
+""")
+    fields: diff.Fields = {
+        "group renamarr.resource": {"requirement service.name": "required"},
+        "group renamarr.log": {"requirement fixture.log": "required"},
+    }
+    assert diff._bindings(matcher, fields) == {
+        ("renamarr.resource", "resource", "true", "renamarr.resource"): {"service.name"}
+    }
 
 
 def test_diff_report_omits_summary_path_on_write_failure(

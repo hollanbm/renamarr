@@ -156,7 +156,8 @@ def test_rejects_controls_without_the_exact_sample_findings(
         case "missing":
             samples.pop()
         case "extra-measurement":
-            cases["unit_mismatch"] *= 2
+            cases["unit_mismatch"] = cases["unit_mismatch"] * 2
+            assert len(EXAMPLES["negative"]["unit_mismatch"]) == 1
         case _:
             del cases["unit_mismatch"]
     with pytest.raises(AssertionError, match=message):

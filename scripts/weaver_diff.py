@@ -9,14 +9,26 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from textwrap import indent
+from typing import NotRequired, TypedDict
 
-from scripts.weaver_report import one_line
+from scripts.weaver_report import console_text, one_line
 
 _REGISTRY = Path("otel/semantic-conventions")
 _MATCHERS = Path("otel/live-check.toml")
 _OPTIONS = ["--v2", "--max-dependency-warnings", "1"]
+_RESOURCE_GROUP = "renamarr.resource"
 
 type Fields = dict[str, dict[str, object]]
+
+
+class Matcher(TypedDict):
+    """Matcher fields that affect the validator comparison."""
+
+    id: str
+    sample_type: str
+    when: NotRequired[str]
+    attribute_groups: NotRequired[list[str]]
+    strict_attribute_groups: NotRequired[list[str]]
 
 
 def _fields(registry: Path) -> Fields:
@@ -53,15 +65,28 @@ def _field_changes(before: Fields, after: Fields) -> tuple[list[str], list[str]]
             current = new.get(field, "absent")
             if previous == current:
                 continue
+            kind = next(iter(current), None) if isinstance(current, dict) else current
             target = (
                 additions
                 if subject == "group renamarr.log"
                 and field not in old
-                and current in ("recommended", "opt_in")
+                and kind in ("recommended", "opt_in")
                 else review
             )
             target.append(f"{subject} / {field} / {previous} → {current}")
     return additions, review
+
+
+def _enforced_groups(matcher: Matcher) -> set[str]:
+    groups = set(matcher.get("strict_attribute_groups", []))
+    # The live checker verifies presence for this specific ordinary resource binding.
+    if (matcher["id"], matcher["sample_type"], matcher.get("attribute_groups")) == (
+        _RESOURCE_GROUP,
+        "resource",
+        [_RESOURCE_GROUP],
+    ):
+        groups.add(_RESOURCE_GROUP)
+    return groups
 
 
 def _bindings(
@@ -69,17 +94,22 @@ def _bindings(
 ) -> dict[tuple[str, str, str, str], set[str]]:
     if not config.is_file():
         return {}
-    matchers = (
+    matchers: list[Matcher] = (
         tomllib.loads(config.read_text()).get("live-check", {}).get("matchers", [])
     )
     return {
-        (matcher["id"], matcher["sample_type"], matcher["when"].strip(), group): {
+        (
+            matcher["id"],
+            matcher["sample_type"],
+            matcher.get("when", "true").strip(),
+            group,
+        ): {
             field.removeprefix("requirement ")
             for field, level in fields[f"group {group}"].items()
             if level == "required"
         }
         for matcher in matchers
-        for group in matcher.get("attribute_groups", [])
+        for group in _enforced_groups(matcher)
     }
 
 
@@ -185,7 +215,7 @@ def _main() -> None:
     try:
         body = _summary(os.getenv("TELEMETRY_BASE", "origin/main"))
         summary = f"## Telemetry registry changes\n\n{body}"
-        print(summary)
+        print(console_text(summary))
         if output := os.getenv("GITHUB_STEP_SUMMARY"):
             with Path(output).open("a") as stream:
                 print(summary, file=stream)

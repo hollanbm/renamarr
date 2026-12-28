@@ -194,22 +194,30 @@ def test_control_requires_a_dry_run_field() -> None:
 
 
 @pytest.mark.parametrize(
-    ("signal", "finding", "field"),
+    ("signal", "finding", "field", "replay_index"),
     [
-        ("span", "required_attribute_not_present", "renamarr.service"),
-        ("span", "deprecated", "renamarr.instance"),
-        ("log", "type_mismatch", "renamarr.dry_run"),
-        ("log", "deprecated", "http.method"),
-        ("resource", "missing_attribute", "service.name"),
-        ("resource", "type_mismatch", "telemetry.sdk.version"),
-        ("metric", "missing_attribute", "service.name"),
-        ("metric", "unit_mismatch", ""),
+        ("span", "required_attribute_not_present", "renamarr.service", 1),
+        ("span", "deprecated", "renamarr.instance", 1),
+        ("log", "type_mismatch", "renamarr.dry_run", 1),
+        ("log", "deprecated", "http.method", 1),
+        ("resource", "missing_attribute", "service.name", 5),
+        ("resource", "type_mismatch", "telemetry.sdk.version", 5),
+        ("metric", "missing_attribute", "service.name", 5),
+        ("metric", "unit_mismatch", "", 5),
+        pytest.param(
+            "resource",
+            "type_mismatch",
+            "telemetry.sdk.language",
+            3,
+            id="namespace-free-only",
+        ),
     ],
 )
 def test_unexpected_findings_fail_after_writing_the_summary(
     signal: str,
     finding: str,
     field: str,
+    replay_index: int,
     mocker: MockerFixture,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -222,23 +230,21 @@ def test_unexpected_findings_fail_after_writing_the_summary(
     mocker.patch.object(live, "_check_metrics")
     report = _report((finding, field), signal_type=signal)
     control = _report(("type_mismatch", "renamarr.dry_run"), signal_type="log")
-    mocker.patch.object(
-        live,
-        "_replay",
-        side_effect=[
-            _report(),
-            report if signal in {"span", "log"} else _report(),
-            control,
-            _report(),
-            _report(
-                ("required_attribute_not_present", "service.name"),
-                signal_type="resource",
-            ),
-            report if signal in {"resource", "metric"} else _report(),
-        ],
-    )
-    with pytest.raises(SystemExit, match=f"{signal} {finding}"):
+    replays = [
+        _report(),
+        _report(),
+        control,
+        _report(),
+        _report(
+            ("required_attribute_not_present", "service.name"), signal_type="resource"
+        ),
+        _report(),
+    ]
+    replays[replay_index] = report
+    mocker.patch.object(live, "_replay", side_effect=replays)
+    with pytest.raises(SystemExit, match=f"{signal} {finding}") as failure:
         live._main()
+    assert isinstance(failure.value.code, str)
     output = capsys.readouterr().out
     assert summary.read_text() == output
     assert (
@@ -580,7 +586,7 @@ def test_live_report_keeps_dynamic_labels_in_cells_and_on_one_stderr_line(
 ) -> None:
     summary = tmp_path / "summary"
     summary.write_text("Previous step\n")
-    finding = ("span", "pipe | tick `\nnext\x1b", "[field] * |", False)
+    finding = ("span", "pipe | tick `\nnext\x1b", "[field]: * |", False)
     result = subprocess.run(
         [
             sys.executable,
@@ -593,13 +599,14 @@ def test_live_report_keeps_dynamic_labels_in_cells_and_on_one_stderr_line(
         check=False,
     )
     assert result.returncode == 1
-    expected = "| Failure | <code>span</code> | <code>pipe &#124; tick &#96;&#92;nnext&#92;x1b</code> | <code>&#91;field&#93; &#42; &#124;</code> | 1 |"
-    assert expected in result.stdout.splitlines()
+    expected = "| Failure | <code>span</code> | <code>pipe &#124; tick &#96;&#92;nnext&#92;x1b</code> | <code>&#91;field&#93;&#58; &#42; &#124;</code> | 1 |"
+    assert expected.replace(":", r"\x3a") in result.stdout.splitlines()
     assert result.stderr.splitlines() == [
         "Unexpected Weaver findings:",
-        "- span pipe | tick `\\nnext\\x1b on [field] * |",
+        r"- span pipe | tick `\nnext\x1b on \x5bfield]\x3a * |",
     ]
-    assert summary.read_text() == "Previous step\n" + result.stdout
+    assert summary.read_text().startswith("Previous step\n")
+    assert expected in summary.read_text().splitlines()
 
 
 @pytest.mark.parametrize(

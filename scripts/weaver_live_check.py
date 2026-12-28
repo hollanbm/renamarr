@@ -19,8 +19,8 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
     ExportLogsServiceRequest,
 )
 
-from scripts.weaver_diff import _REGISTRY, _fields
-from scripts.weaver_report import one_line, table_code
+from scripts.weaver_diff import _REGISTRY, _RESOURCE_GROUP, _fields
+from scripts.weaver_report import console_text, one_line, table_code
 
 type Batches = list[tuple[str, bytes]]
 type Finding = tuple[str, str, str]
@@ -29,7 +29,6 @@ type JsonObject = dict[str, Any]
 
 _METRIC_NOTICES = {"not_stable", "conditionally_required_attribute_not_present"}
 _TRACE_AND_LOG_NOTICES = _METRIC_NOTICES | {"opt_in_attribute_not_present"}
-_RESOURCE = "renamarr.resource"
 _HTTP = "renamarr.http.client"
 _COMMAND = "renamarr.command.wait"
 _HTTP_KEYS = {"http.method", "http.status_code"}
@@ -358,9 +357,10 @@ def _span_exceptions(span: JsonObject) -> set[int]:
 
 def _resource_findings(resource: JsonObject, required: set[str]) -> Findings:
     match = resource["live_check_result"].get("match_info") or {}
-    assert {"matcher": _RESOURCE, "attribute_groups": [_RESOURCE]} in match.get(
-        "entries", []
-    ), "Missing Weaver resource match evidence"
+    assert {
+        "matcher": _RESOURCE_GROUP,
+        "attribute_groups": [_RESOURCE_GROUP],
+    } in match.get("entries", []), "Missing Weaver resource match evidence"
     # Weaver 0.30 reports the matched resource group without checking absent fields.
     present = {entry["name"] for entry in resource["attributes"]}
     return Counter(
@@ -381,7 +381,7 @@ def _assess(
     matchers = stats["matchers"]
     assert all(not item["errors"] for item in matchers), "Weaver matcher errors"
     matches = {item["id"]: item["matched"] for item in matchers}
-    assert matches.get(_RESOURCE) == totals.get("resource", 0) > 0, (
+    assert matches.get(_RESOURCE_GROUP) == totals.get("resource", 0) > 0, (
         "Incomplete matcher coverage for renamarr.resource"
     )
 
@@ -461,7 +461,9 @@ def _report(findings: Findings) -> None:
         with Path(output).open("a") as stream:
             print(summary, file=stream)
     if failures:
-        raise SystemExit("Unexpected Weaver findings:\n" + "\n".join(failures))
+        raise SystemExit(
+            "Unexpected Weaver findings:\n" + console_text("\n".join(failures))
+        )
 
 
 def _main() -> None:
@@ -480,7 +482,7 @@ def _main() -> None:
         raise SystemExit(result)
     required = {
         field.removeprefix("requirement ")
-        for field, level in _fields(_REGISTRY)[f"group {_RESOURCE}"].items()
+        for field, level in _fields(_REGISTRY)[f"group {_RESOURCE_GROUP}"].items()
         if level == "required"
     }
     standard = _assess(captures.standard, required_resources=required)
@@ -493,7 +495,9 @@ def _main() -> None:
     assert control["log", "type_mismatch", "renamarr.dry_run", False] == 1, (
         "Expected type_mismatch on the corrupted scan log"
     )
-    _assess(captures.without_namespace, mode="resources", required_resources=required)
+    without_namespace = _assess(
+        captures.without_namespace, mode="resources", required_resources=required
+    )
     missing = _assess(
         _missing_service(captures.without_namespace),
         mode="resources",
@@ -505,7 +509,7 @@ def _main() -> None:
     ), "Expected missing service.name on the resource control"
     metrics = _assess(captures.metrics, mode="metrics", required_resources=required)
     _check_metrics()
-    _report(standard + excluded + metrics)
+    _report(standard + excluded + without_namespace + metrics)
 
 
 if __name__ == "__main__":
