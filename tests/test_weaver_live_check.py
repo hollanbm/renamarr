@@ -1,6 +1,5 @@
 import json
 import os
-import runpy
 import subprocess
 import sys
 from html import unescape
@@ -96,24 +95,17 @@ def test_delivery_findings_are_counted_once_across_replays(
         attributes={"http.response.status_code": 400},
     )
 
-    def delivery(args: list[str], plugins: list[live.Captures]) -> int:
-        item = mocker.Mock(
-            funcargs={
-                "receiver": {
-                    "/v1/logs": [body],
-                    "/v1/traces": [b"trace"],
-                    "/v1/metrics": [b"metrics"],
-                    "/reject": [b"rejected"],
-                }
-            }
-        )
-        plugins[0].pytest_runtest_call(item)
-        os.environ["RENAMARR_TRACE_EXCLUDE"] = "http"
-        os.environ["OTEL_RESOURCE_ATTRIBUTES"] = "service.namespace=media"
-        plugins[0].pytest_runtest_call(item)
-        return 0
-
-    mocker.patch("pytest.main", side_effect=delivery)
+    captures = live.Captures()
+    receiver = {
+        "/v1/logs": [body],
+        "/v1/traces": [b"trace"],
+        "/v1/metrics": [b"metrics"],
+        "/reject": [b"rejected"],
+    }
+    captures.add(receiver)
+    os.environ["RENAMARR_TRACE_EXCLUDE"] = "http"
+    os.environ["OTEL_RESOURCE_ATTRIBUTES"] = "service.namespace=media"
+    captures.add(receiver)
     mocker.patch.object(live, "_check_metrics")
     replay = mocker.patch.object(
         live,
@@ -144,7 +136,7 @@ def test_delivery_findings_are_counted_once_across_replays(
             else _report(),
         ],
     )
-    live._main()
+    live.check(captures)
     expected = [("/v1/traces", b"trace"), ("/v1/logs", body)]
     assert replay.call_args_list[:2] == [mocker.call(expected)] * 2
     assert b"invalid" in replay.call_args_list[2].args[0][0][1]
@@ -187,13 +179,6 @@ def test_delivery_findings_are_counted_once_across_replays(
         assert "<details>" not in output
 
 
-def test_delivery_failure_stops_before_replay(mocker: MockerFixture) -> None:
-    mocker.patch("pytest.main", return_value=1)
-    with pytest.raises(SystemExit) as error:
-        runpy.run_path(str(live.__file__), run_name="__main__")
-    assert error.value.code == 1
-
-
 def test_control_requires_a_dry_run_field() -> None:
     request = ExportLogsServiceRequest()
     request.resource_logs.add().scope_logs.add().log_records.add().attributes.add(
@@ -234,7 +219,6 @@ def test_unexpected_findings_fail_after_writing_the_summary(
 ) -> None:
     summary = tmp_path / "summary"
     mocker.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)})
-    mocker.patch("pytest.main", return_value=0)
     mocker.patch.object(live, "_mismatch", return_value=[])
     mocker.patch.object(live, "_missing_service", return_value=[])
     mocker.patch.object(live, "_check_metrics")
@@ -253,7 +237,7 @@ def test_unexpected_findings_fail_after_writing_the_summary(
     replays[replay_index] = report
     mocker.patch.object(live, "_replay", side_effect=replays)
     with pytest.raises(SystemExit, match=f"{signal} {finding}") as failure:
-        live._main()
+        live.check(live.Captures())
     assert isinstance(failure.value.code, str)
     output = capsys.readouterr().out
     assert summary.read_text() == output
@@ -293,7 +277,8 @@ def test_metric_replay_rejects_missing_or_unmatched_metrics(
 
 
 def test_replay_stops_before_reading_report(mocker: MockerFixture) -> None:
-    process = mocker.patch("subprocess.Popen").return_value.__enter__.return_value
+    popen = mocker.patch("subprocess.Popen")
+    process = popen.return_value.__enter__.return_value
     process.poll.side_effect = [None, None, 0]
     process.wait.return_value = 0
     mocker.patch.object(
@@ -304,18 +289,19 @@ def test_replay_stops_before_reading_report(mocker: MockerFixture) -> None:
             "OTLP HTTP listener started on 127.0.0.1:10001\nPOST to http://127.0.0.1:10002/stop",
         ],
     )
-    connection = mocker.patch.object(live, "HTTPConnection").return_value
-    response = connection.getresponse.return_value
-    response.status = 200
-    response.read.return_value = b"report"
+    request = mocker.patch("urllib3.request")
+    request.return_value.status = 200
+    request.return_value.data = b"report"
     assert live._replay([("/v1/logs", b"body")]) == b"report"
-    assert [call.args[1] for call in connection.request.call_args_list] == [
-        "/health",
-        "/v1/logs",
-        "/stop",
-        "/report",
-        "/shutdown",
+    assert popen.call_args.args[0][-2:] == ["--config", Path("otel/live-check.toml")]
+    assert [call.args for call in request.call_args_list] == [
+        ("GET", "http://127.0.0.1:10002/health"),
+        ("POST", "http://127.0.0.1:10001/v1/logs"),
+        ("POST", "http://127.0.0.1:10002/stop"),
+        ("GET", "http://127.0.0.1:10002/report"),
+        ("POST", "http://127.0.0.1:10002/shutdown"),
     ]
+    assert request.call_args_list[1].kwargs["body"] == b"body"
     process.kill.assert_not_called()
 
 
@@ -326,9 +312,7 @@ def test_replay_errors_stop_the_listener(failure: str, mocker: MockerFixture) ->
     process.wait.return_value = 1
     if failure != "startup":
         mocker.patch.object(live, "_ports", return_value=(10001, 10002))
-        response = mocker.patch.object(
-            live, "HTTPConnection"
-        ).return_value.getresponse.return_value
+        response = mocker.patch("urllib3.request").return_value
         response.status = 500 if failure == "http" else 200
     with pytest.raises(RuntimeError):
         live._replay([])
@@ -689,13 +673,17 @@ def test_resource_sample_requires_match_evidence(mocker: MockerFixture) -> None:
         live._assess([], mode="resources", required_resources={"service.name"})
 
 
-def test_live_startup_error_omits_subprocess_payload(mocker: MockerFixture) -> None:
-    mocker.patch(
-        "pytest.main",
+def test_live_startup_error_omits_subprocess_payload(
+    mocker: MockerFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mocker.patch.object(
+        live,
+        "_fields",
         side_effect=subprocess.CalledProcessError(
             1, "synthetic", stderr=b"private diagnostics"
         ),
     )
     with pytest.raises(SystemExit) as error:
-        runpy.run_path(str(live.__file__), run_name="__main__")
+        live.check(live.Captures())
     assert error.value.code == "Could not complete the Weaver replay."
+    assert capsys.readouterr().out == "Could not complete the Weaver replay.\n"
