@@ -115,6 +115,7 @@ def test_reports_findings_separately_from_control(
     assert b"invalid" in replay.call_args_list[2].args[0][0][1]
     assert replay.call_args == mocker.call([("/v1/metrics", b"metrics")] * 2)
     output = capsys.readouterr().out
+    assert "All synthetic resources, spans and logs matched" in output
     assert "Negative control detected `type_mismatch`" in output
     assert "OTLP exports covered every workflow metric" in output
     assert "| `type_mismatch` | `renamarr.dry_run`" not in output
@@ -161,7 +162,12 @@ def test_control_requires_a_dry_run_field() -> None:
     ],
 )
 def test_unexpected_findings_fail_after_writing_the_summary(
-    signal: str, finding: str, field: str, mocker: MockerFixture, tmp_path: Path
+    signal: str,
+    finding: str,
+    field: str,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     summary = tmp_path / "summary"
     mocker.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)})
@@ -182,7 +188,10 @@ def test_unexpected_findings_fail_after_writing_the_summary(
     )
     with pytest.raises(SystemExit, match=f"{signal} {finding}"):
         live._main()
-    assert f"Failure | {signal} | `{finding}` | `{field or '—'}`" in summary.read_text()
+    output = capsys.readouterr().out
+    assert summary.read_text() == output
+    assert f"Failure | {signal} | `{finding}` | `{field or '—'}`" in output
+    assert "All synthetic resources, spans and logs matched" not in output
 
 
 def test_unmatched_metric_resource_fails(mocker: MockerFixture) -> None:

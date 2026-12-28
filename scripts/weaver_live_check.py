@@ -244,14 +244,14 @@ def _assess(
 
 
 def _report(findings: Findings) -> None:
-    lines = [
-        "## Weaver live-check",
-        "",
+    success = [
         "All synthetic resources, spans and logs matched, including runs with exclusions.",
         "Negative control detected `type_mismatch` on `renamarr.dry_run`.",
         "OTLP exports covered every workflow metric in the registry.",
         "Metric examples matched the registry and the negative controls produced the expected findings.",
         "",
+    ]
+    lines = [
         "Unexpected findings fail the check. Documented exceptions and notices are advisory.",
         "",
         "| Category | Signal | Finding | Field | Count |",
@@ -284,7 +284,10 @@ def _report(findings: Findings) -> None:
                 "</details>",
             ]
         )
-    summary = "\n".join(lines)
+    header = ["## Weaver live-check", ""]
+    if not failures:
+        header.extend(success)
+    summary = "\n".join(header + lines)
     print(summary)
     if output := os.getenv("GITHUB_STEP_SUMMARY"):
         with Path(output).open("a") as stream:
