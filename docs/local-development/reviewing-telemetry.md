@@ -33,16 +33,17 @@ Edit definitions in `otel/semantic-conventions/`. Run `mise run telemetry-genera
 
 The delivery tests send synthetic OTLP data to a local receiver. Weaver checks the captured spans, logs and metrics, including runs with trace exclusions. Expect the negative control to detect a deliberate type mismatch on `renamarr.dry_run`. The invalid metric examples must also produce their expected findings.
 
+Weaver checks each resource against the `renamarr.resource` group in `otel/semantic-conventions/resources.yaml`. The delivery tests also check that traces, logs and metrics share the same service identity and SDK metadata. The tests set `service.namespace` through `OTEL_RESOURCE_ATTRIBUTES` to exercise this optional field.
+
 Treat **Failure** rows as regressions. Fix the export or its definition and rerun the checks. Stability notices and absent conditional fields stay advisory because the registry includes developing signals and Weaver cannot evaluate conditions written in prose. Missing opt-in fields on spans and logs are also advisory.
 
 The following exceptions apply only to the listed signal, finding and field. Review them when changing the registry or instrumentation.
 
-| Signal   | Finding                  | Fields and reason                                                                                                                                                                                 |
-| -------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Span     | `deprecated`             | urllib3 can emit the legacy `http.method` and `http.status_code` keys. Renamarr accepts both HTTP naming conventions.                                                                             |
-| Span     | `illegal_namespace`      | `renamarr.command.id` identifies one command. Renamarr also exports the parent key `renamarr.command` for the command kind.                                                                       |
-| Span     | `undefined_enum_variant` | `error.type` can carry HTTP status strings and exception class names beyond the registry's example values.                                                                                        |
-| Resource | `missing_attribute`      | The application registry omits the shared resource fields `service.name`, `service.namespace`, `service.instance.id`, `telemetry.sdk.name`, `telemetry.sdk.language` and `telemetry.sdk.version`. |
+| Signal | Finding                  | Fields and reason                                                                                                           |
+| ------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Span   | `deprecated`             | urllib3 can emit the legacy `http.method` and `http.status_code` keys. Renamarr accepts both HTTP naming conventions.       |
+| Span   | `illegal_namespace`      | `renamarr.command.id` identifies one command. Renamarr also exports the parent key `renamarr.command` for the command kind. |
+| Span   | `undefined_enum_variant` | `error.type` can carry HTTP status strings and exception class names beyond the registry's example values.                  |
 
 ## Why Python registrations stay handwritten
 

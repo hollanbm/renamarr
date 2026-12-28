@@ -29,12 +29,6 @@ _EXCEPTIONS = {
     ("span", "deprecated", "http.status_code"),
     ("span", "illegal_namespace", "renamarr.command.id"),
     ("span", "undefined_enum_variant", "error.type"),
-    ("resource", "missing_attribute", "service.instance.id"),
-    ("resource", "missing_attribute", "service.name"),
-    ("resource", "missing_attribute", "service.namespace"),
-    ("resource", "missing_attribute", "telemetry.sdk.language"),
-    ("resource", "missing_attribute", "telemetry.sdk.name"),
-    ("resource", "missing_attribute", "telemetry.sdk.version"),
 }
 
 
@@ -230,15 +224,17 @@ def _assess(
     # cannot tell us which field triggered a rule.
     stats = json.loads(_replay(batches), object_hook=collect)["statistics"]
     totals = stats["total_entities_by_type"]
+    matchers = stats["matchers"]
+    assert all(not item["errors"] for item in matchers), matchers
+    matches = {item["id"]: item["matched"] for item in matchers}
+    assert matches["renamarr.resource"] == totals["resource"] > 0, matches
+
     if mode == "metrics":
         metrics = stats["seen_registry_metrics"]
         assert all(metrics.values()), metrics
         assert sum(metrics.values()) == totals.get("metric", 0) > 0, metrics
         return findings
 
-    matchers = stats["matchers"]
-    assert all(not item["errors"] for item in matchers), matchers
-    matches = {item["id"]: item["matched"] for item in matchers}
     assert matches["renamarr.log"] == totals["log"] > 0
     if mode != "control":
         spans = stats["seen_registry_spans"]
@@ -251,7 +247,7 @@ def _report(findings: Findings) -> None:
     lines = [
         "## Weaver live-check",
         "",
-        "All synthetic spans and logs matched, including runs with exclusions.",
+        "All synthetic resources, spans and logs matched, including runs with exclusions.",
         "Negative control detected `type_mismatch` on `renamarr.dry_run`.",
         "OTLP exports covered every workflow metric in the registry.",
         "Metric examples matched the registry and the negative controls produced the expected findings.",

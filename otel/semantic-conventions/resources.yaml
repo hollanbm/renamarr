@@ -1,0 +1,21 @@
+file_format: definition/2
+
+attribute_groups:
+  - id: renamarr.resource
+    visibility: public
+    brief: Service identity and SDK metadata shared by traces, logs and metrics.
+    stability: development
+    attributes:
+      - ref: service.name
+        requirement_level: required
+      - ref: service.instance.id
+        requirement_level: required
+      # The SDK only adds a namespace when configured through OTEL_RESOURCE_ATTRIBUTES.
+      - ref: service.namespace
+        requirement_level: recommended
+      - ref: telemetry.sdk.language
+        requirement_level: required
+      - ref: telemetry.sdk.name
+        requirement_level: required
+      - ref: telemetry.sdk.version
+        requirement_level: required

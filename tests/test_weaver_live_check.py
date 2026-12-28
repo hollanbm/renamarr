@@ -15,16 +15,29 @@ from scripts import weaver_live_check as live
 def _report(
     *entries: tuple[str, str],
     matched: int = 1,
+    resources_matched: int = 1,
     signal_type: str = "span",
     total: int = 1,
 ) -> bytes:
     return json.dumps(
         {
             "statistics": {
-                "total_entities_by_type": {"span": 1, "log": 1, "metric": total},
+                "total_entities_by_type": {
+                    "resource": 1,
+                    "span": 1,
+                    "log": 1,
+                    "metric": total,
+                },
                 "seen_registry_spans": {"renamarr.scan": matched},
                 "seen_registry_metrics": {"renamarr.scan.count": matched},
-                "matchers": [{"id": "renamarr.log", "matched": 1, "errors": 0}],
+                "matchers": [
+                    {
+                        "id": "renamarr.resource",
+                        "matched": resources_matched,
+                        "errors": 0,
+                    },
+                    {"id": "renamarr.log", "matched": 1, "errors": 0},
+                ],
             },
             "samples": [
                 {
@@ -93,7 +106,7 @@ def test_reports_findings_separately_from_control(
                 signal_type="metric",
             )
             if ci
-            else _report(("missing_attribute", "service.name"), signal_type="resource"),
+            else _report(),
         ],
     )
     live._main()
@@ -114,7 +127,7 @@ def test_reports_findings_separately_from_control(
         assert "renamarr.failure_reason" in output
         assert "<details>" in output
     else:
-        assert "Exception | resource | `missing_attribute` | `service.name`" in output
+        assert "| Exception |" not in output
         assert "<details>" not in output
 
 
@@ -141,7 +154,8 @@ def test_control_requires_a_dry_run_field() -> None:
         ("span", "deprecated", "renamarr.instance"),
         ("log", "type_mismatch", "renamarr.dry_run"),
         ("log", "deprecated", "http.method"),
-        ("resource", "missing_attribute", "renamarr.instance"),
+        ("resource", "missing_attribute", "service.name"),
+        ("resource", "type_mismatch", "telemetry.sdk.version"),
         ("metric", "missing_attribute", "service.name"),
         ("metric", "unit_mismatch", ""),
     ],
@@ -169,6 +183,12 @@ def test_unexpected_findings_fail_after_writing_the_summary(
     with pytest.raises(SystemExit, match=f"{signal} {finding}"):
         live._main()
     assert f"Failure | {signal} | `{finding}` | `{field or '—'}`" in summary.read_text()
+
+
+def test_unmatched_metric_resource_fails(mocker: MockerFixture) -> None:
+    mocker.patch.object(live, "_replay", return_value=_report(resources_matched=0))
+    with pytest.raises(AssertionError, match=r"renamarr\.resource"):
+        live._assess([], mode="metrics")
 
 
 def test_unmatched_span_fails(mocker: MockerFixture) -> None:

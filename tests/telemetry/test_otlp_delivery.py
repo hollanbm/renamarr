@@ -469,7 +469,11 @@ def test_otlp_delivery_for_initial_and_scheduled_jobs(
         assert values["renamarr.scan.duration", "s"] == scans
     attrs = {attr.key: attr.value.string_value for attr in logs[0].resource.attributes}
     assert attrs["service.name"] == "synthetic"
+    assert attrs["service.instance.id"]
     assert attrs["service.namespace"] == "media"
+    assert attrs["telemetry.sdk.language"] == "python"
+    assert attrs["telemetry.sdk.name"] == "opentelemetry"
+    assert attrs["telemetry.sdk.version"]
     records = [
         r for entry in logs for scope in entry.scope_logs for r in scope.log_records
     ]

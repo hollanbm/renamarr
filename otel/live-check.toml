@@ -19,6 +19,13 @@ grpc_port = 0
 http_port = 0
 admin_port = 0
 
+# Match every resource so a missing service name cannot bypass validation.
+[[live-check.matchers]]
+id = "renamarr.resource"
+sample_type = "resource"
+when = 'true'
+attribute_groups = ["renamarr.resource"]
+
 # Scope the name match so another library's spans cannot satisfy our coverage checks.
 [[live-check.matchers]]
 id = "renamarr.scan"
