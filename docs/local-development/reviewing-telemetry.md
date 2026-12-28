@@ -6,6 +6,7 @@ Open **Repository checks** on the pull request and read **Telemetry registry cha
 
 - **Additions** can usually proceed once the checks pass. Check that new labels have a bounded set of values and expose no sensitive data.
 - **Potentially breaking changes** need review even when CI passes. Look for removed or renamed signals, changes to units or instruments, and changes to field types, values or requirements. A rename can appear as a removal and an addition. Check the two lists together.
+- **Validator changes requiring review** lists newly enforced requirements from the matcher files and resolved registries. Review the matcher ID, sample type, predicate and affected fields. Weaver enforces group requirements through `strict_attribute_groups`. An ordinary `attribute_groups` binding allows those attributes. Renamarr's live checker also checks required fields on every resource matched by its unconditional resource rule across traces, logs and metrics. This section can change while the production wire contract stays the same.
 - **No telemetry contract changes detected** means the compared names and fields match. Review changes to when measurements are recorded or what they count separately.
 - **Initial telemetry baseline** means the base commit has no registry. Review the full [telemetry reference](../configuration/opentelemetry/reference.md). A missing base commit fails the check.
 
@@ -21,29 +22,32 @@ After [installing the development tools](index.md#requirements), run these comma
 git fetch origin
 mise run telemetry-check
 mise run telemetry-diff
+mise run telemetry-integration
 mise run telemetry-docs-check
 mise run telemetry-live-check
 ```
 
-The diff compares your working tree with `origin/main`. To review only uncommitted registry edits, run `TELEMETRY_BASE=HEAD mise run telemetry-diff`. Weaver reports names and deprecations. The review template also compares resolved fields, including requirements inherited from shared groups.
+The diff compares your working tree with `origin/main`. To review only uncommitted registry edits, run `TELEMETRY_BASE=HEAD mise run telemetry-diff`. Weaver reports names and deprecations. The review template also compares resolved fields, including requirements inherited from shared groups and enum deprecation and replacement metadata. The integration suite exercises the same entry point with temporary Git registries and the pinned Weaver version.
 
 Edit definitions in `otel/semantic-conventions/`. Run `mise run telemetry-generate` and commit the updated reference with the change. If a metric changes, update its examples in `otel/metric-examples.json` and check the exported values in the delivery tests.
 
 ## Interpret live-check findings
 
-The delivery tests send synthetic OTLP data to a local receiver. Weaver checks the captured spans, logs and metrics, including runs with trace exclusions. Expect the negative control to detect a deliberate type mismatch on `renamarr.dry_run`. The invalid metric examples must also produce their expected findings.
+The delivery tests send synthetic OTLP data to a local receiver. Weaver checks the captured spans, logs and metrics, including runs with trace exclusions. Expect the negative control to detect a deliberate type mismatch on `renamarr.dry_run`. Each invalid metric example must produce its expected findings on the intended metric and field or property. The unexpected-label example also expects Weaver’s missing-attribute and namespace findings on that same label because it is absent from the resolved metric registry.
 
-Weaver checks each resource against the `renamarr.resource` group in `otel/semantic-conventions/resources.yaml`. The delivery tests also check that traces, logs and metrics share the same service identity and SDK metadata. The tests set `service.namespace` through `OTEL_RESOURCE_ATTRIBUTES` to exercise this optional field.
+Weaver checks each resource against the `renamarr.resource` group in `otel/semantic-conventions/resources.yaml`. The delivery tests also check that traces, logs and metrics share the same service identity and SDK metadata. The tests check `service.name`, `service.instance.id`, `telemetry.sdk.language`, `telemetry.sdk.name` and `telemetry.sdk.version`. They replay resources both with and without `service.namespace`, which is recommended and can be set through `OTEL_RESOURCE_ATTRIBUTES`. Unexpected findings in either replay fail the check. The dedicated namespace-free replay reuses deliveries already included in the main report. Its failures appear in a separate section, so the delivery totals count each finding once. An isolated resource with a removed `service.name` exercises the unconditional matcher. The checker compares the matched resource’s fields with the resolved requirements because Weaver 0.30 reports the group match without reporting missing resource fields.
 
 Treat **Failure** rows as regressions. Fix the export or its definition and rerun the checks. Stability notices and absent conditional fields stay advisory because the registry includes developing signals and Weaver cannot evaluate conditions written in prose. Missing opt-in fields on spans and logs are also advisory.
 
-The following exceptions apply only to the listed signal, finding and field. Review them when changing the registry or instrumentation.
+Exceptions require a winning, scope-qualified Weaver matcher and evidence on the owning span.
 
-| Signal | Finding                  | Fields and reason                                                                                                           |
-| ------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| Span   | `deprecated`             | urllib3 can emit the legacy `http.method` and `http.status_code` keys. Renamarr accepts both HTTP naming conventions.       |
-| Span   | `illegal_namespace`      | `renamarr.command.id` identifies one command. Renamarr also exports the parent key `renamarr.command` for the command kind. |
-| Span   | `undefined_enum_variant` | `error.type` can carry HTTP status strings and exception class names beyond the registry's example values.                  |
+| Finding                                              | Owner and evidence                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deprecated` on `http.method` and `http.status_code` | Matched urllib3 HTTP client spans carrying the legacy keys.                                                                                                                                                                                                                                   |
+| `illegal_namespace` on `renamarr.command.id`         | The matched command wait or its matched HTTP command-status request. The latter must carry the command-status operation and route template.                                                                                                                                                   |
+| `undefined_enum_variant` on `error.type`             | A matched HTTP client error with a status string that agrees with the observed HTTP status, or `transport_error` without an HTTP error status. Application exceptions require a matched failed span and an evidenced class, such as `ArrOperationError` on an item or `ValueError` on a scan. |
+
+The delivery fixtures also exercise trace exclusions. The HTTP and command attribute migrations are tracked in [issue #862](https://github.com/hollanbm/renamarr/issues/862).
 
 ## Why Python registrations stay handwritten
 

@@ -76,6 +76,9 @@ jobs:
           TELEMETRY_BASE: ${{ github.event.pull_request.base.sha }}
         run: mise run telemetry-diff
 
+      - name: Exercise registry diffs with pinned Weaver
+        run: mise run telemetry-integration
+
       - name: Check the generated telemetry reference
         run: mise run telemetry-docs-check
 

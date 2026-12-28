@@ -8,6 +8,10 @@ ROOT = "/renamarr/docs/"
 
 
 def _redirects(source: Path, destination: Path, prefix: str) -> None:
+    """Write redirects in the destination for index pages in the source tree.
+
+    Use the URL prefix for redirect targets and copy the root schema if present.
+    """
     for index in source.rglob("index.html"):
         relative = index.relative_to(source)
         target = escape(prefix + relative.as_posix().removesuffix("index.html"))
@@ -42,8 +46,6 @@ def assemble(
     _redirects(release, project, ROOT)
     _redirects(preview, project / "preview", ROOT + "main/")
     if latest:
-        # Bookmarks for the latest tag point to the live docs until the next
-        # release replaces these redirects with that tag's archived pages.
         _redirects(release, docs / "archive" / latest, ROOT)
     for tag, site in archives.items():
         copytree(site, docs / "archive" / tag)
