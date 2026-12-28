@@ -28,6 +28,11 @@ def resource_requirements(mocker: MockerFixture) -> None:
     )
 
 
+def _captures() -> live.Captures:
+    batch = [("/v1/logs", b"synthetic")]
+    return live.Captures(batch, batch, [("/v1/metrics", b"metrics")], batch)
+
+
 def _report(
     *entries: tuple[str, str],
     matched: int = 1,
@@ -179,6 +184,64 @@ def test_delivery_findings_are_counted_once_across_replays(
         assert "<details>" not in output
 
 
+@pytest.mark.parametrize(
+    "group", ["standard", "excluded", "metrics", "without_namespace"]
+)
+def test_missing_deliveries_stop_before_weaver(
+    group: str, mocker: MockerFixture
+) -> None:
+    captures = _captures()
+    setattr(captures, group, [])
+    replay = mocker.patch.object(live, "_replay")
+    with pytest.raises(SystemExit, match="Missing OTLP deliveries"):
+        live.check(captures)
+    replay.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("hook", "outcome", "missing"),
+    [
+        pytest.param("", "passed", True, id="metric-only"),
+        pytest.param("setup(): pytest.skip()", "skipped", True, id="skipped"),
+        pytest.param("call(): pytest.fail()", "failed", False, id="failure"),
+        pytest.param(
+            "teardown(nextitem):\n    if nextitem is None: pytest.fail()",
+            "error",
+            False,
+            id="last-teardown",
+        ),
+    ],
+)
+def test_live_session_requires_deliveries_only_after_success(
+    hook: str, outcome: str, missing: bool, tmp_path: Path
+) -> None:
+    selection = "test_metric_examples"
+    if hook:
+        (tmp_path / "live_probe.py").write_text(
+            f"import pytest\ndef pytest_runtest_{hook}\n"
+        )
+        selection = "test_http_response_and_transport_status -p live_probe"
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "--no-cov", "-qx", "tests/telemetry"],
+        env={
+            **os.environ,
+            "PYTHONPATH": str(tmp_path),
+            "PYTEST_ADDOPTS": f"-k {selection}",
+            "RENAMARR_WEAVER_LIVE": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert f" {outcome}" in run.stdout
+    assert run.returncode == 1
+    if missing:
+        assert "Missing OTLP deliveries" in run.stderr
+    else:
+        assert not run.stderr
+        assert "## Weaver live-check" not in run.stdout
+
+
 def test_control_requires_a_dry_run_field() -> None:
     request = ExportLogsServiceRequest()
     request.resource_logs.add().scope_logs.add().log_records.add().attributes.add(
@@ -237,7 +300,7 @@ def test_unexpected_findings_fail_after_writing_the_summary(
     replays[replay_index] = report
     mocker.patch.object(live, "_replay", side_effect=replays)
     with pytest.raises(SystemExit, match=f"{signal} {finding}") as failure:
-        live.check(live.Captures())
+        live.check(_captures())
     assert isinstance(failure.value.code, str)
     output = capsys.readouterr().out
     assert summary.read_text() == output
@@ -684,6 +747,6 @@ def test_live_startup_error_omits_subprocess_payload(
         ),
     )
     with pytest.raises(SystemExit) as error:
-        live.check(live.Captures())
+        live.check(_captures())
     assert error.value.code == "Could not complete the Weaver replay."
-    assert capsys.readouterr().out == "Could not complete the Weaver replay.\n"
+    assert not capsys.readouterr().out

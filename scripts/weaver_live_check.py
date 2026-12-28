@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -409,12 +409,7 @@ def _assess(
     return findings
 
 
-def _report(
-    findings: Findings,
-    *,
-    namespace_free: Findings | None = None,
-    write: Callable[[str], None] = print,
-) -> None:
+def _report(findings: Findings, *, namespace_free: Findings | None = None) -> None:
     """Print the report and append it to the configured GitHub summary.
 
     Keep failures from the repeated namespace-free replay out of delivery counts.
@@ -489,7 +484,7 @@ def _report(
     if not failures:
         header.extend(success)
     summary = "\n".join(header + lines)
-    write(summary)
+    print(summary)
     if output := os.getenv("GITHUB_STEP_SUMMARY"):
         with Path(output).open("a") as stream:
             print(summary, file=stream)
@@ -499,23 +494,26 @@ def _report(
         )
 
 
-def check(captures: Captures, write: Callable[[str], None] = print) -> None:
+def check(captures: Captures) -> None:
     """Validate captured exports and controls, keeping raw diagnostics private."""
+    if not all(vars(captures).values()):
+        raise SystemExit("Missing OTLP deliveries for Weaver replay.")
     try:
-        _validate(captures, write)
+        _validate(captures)
     except (
+        AssertionError,
+        LookupError,
         OSError,
+        RuntimeError,
+        TypeError,
         ValueError,
-        KeyError,
         urllib3.exceptions.HTTPError,
         subprocess.SubprocessError,
     ):
-        message = "Could not complete the Weaver replay."
-        write(message)
-        raise SystemExit(message) from None
+        raise SystemExit("Could not complete the Weaver replay.") from None
 
 
-def _validate(captures: Captures, write: Callable[[str], None]) -> None:
+def _validate(captures: Captures) -> None:
     required = {
         field.removeprefix("requirement ")
         for field, level in _fields(_REGISTRY)[f"group {_RESOURCE_GROUP}"].items()
@@ -538,6 +536,4 @@ def _validate(captures: Captures, write: Callable[[str], None]) -> None:
     ), "Expected missing service.name on the resource control"
     metrics = assess(captures.metrics, mode="metrics")
     _check_metrics()
-    _report(
-        standard + excluded + metrics, namespace_free=without_namespace, write=write
-    )
+    _report(standard + excluded + metrics, namespace_free=without_namespace)

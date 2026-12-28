@@ -69,8 +69,10 @@ diff -u docs/configuration/opentelemetry/reference.md "$output/reference.md"
 
 [tasks.telemetry-live-check]
 description = "Check synthetic OTLP exports against the registry with Weaver"
+# Inherited pytest options can disable the replay hook or expose captured output.
 run = '''
-RENAMARR_WEAVER_LIVE=1 uv run --locked --group test pytest --no-cov -qx --tb=no --show-capture=no \
+PYTEST_ADDOPTS= RENAMARR_WEAVER_LIVE=1 uv run --locked --group test pytest --no-cov -qx \
+  --no-summary --tb=no --no-showlocals --capture=fd --show-capture=no -- \
   tests/telemetry/test_otlp_delivery.py tests/telemetry/test_metric_examples.py
 '''
 

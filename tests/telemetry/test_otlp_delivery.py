@@ -52,16 +52,6 @@ def metric_received() -> Event:
     return Event()
 
 
-@pytest.fixture(scope="session")
-def deliveries(request: pytest.FixtureRequest) -> Iterator[live.Captures | None]:
-    captures = live.Captures() if os.getenv("RENAMARR_WEAVER_LIVE") == "1" else None
-    yield captures
-    if captures is not None and not request.session.testsfailed:
-        terminal = request.config.get_terminal_writer()
-        terminal.line()
-        live.check(captures, terminal.line)
-
-
 @pytest.fixture
 def receiver(
     mocker: MockerFixture, metric_received: Event, deliveries: live.Captures | None
