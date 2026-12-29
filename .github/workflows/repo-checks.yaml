@@ -65,7 +65,7 @@ jobs:
 
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d  # v5.7.1
         with:
-          version: 2026.12.18
+          version: 2026.12.19
           install_args: python uv github:open-telemetry/weaver
 
       - name: Identify pinned registry releases
@@ -170,7 +170,7 @@ jobs:
 
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d  # v5.7.1
         with:
-          version: 2026.12.18
+          version: 2026.12.19
           install_args: python prek
 
       - name: Run formatting checks
@@ -192,7 +192,7 @@ jobs:
 
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d  # v5.7.1
         with:
-          version: 2026.12.18
+          version: 2026.12.19
           install_args: python hadolint
 
       - name: Run hadolint
@@ -209,7 +209,7 @@ jobs:
 
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d  # v5.7.1
         with:
-          version: 2026.12.18
+          version: 2026.12.19
           install_args: python actionlint
 
       - name: Run actionlint
