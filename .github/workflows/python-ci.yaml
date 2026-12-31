@@ -23,7 +23,7 @@ jobs:
 
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7  # v5.8.0
         with:
-          version: 2026.12.19
+          version: 2026.12.21
           install_args: python
 
       - name: Set up uv
@@ -67,7 +67,7 @@ jobs:
 
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7  # v5.8.0
         with:
-          version: 2026.12.19
+          version: 2026.12.21
           install_args: python
 
       - name: Set up uv
@@ -93,7 +93,7 @@ jobs:
 
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7  # v5.8.0
         with:
-          version: 2026.12.19
+          version: 2026.12.21
           install_args: python
 
       - name: Set up uv
