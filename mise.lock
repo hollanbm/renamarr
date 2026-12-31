@@ -133,49 +133,49 @@ url_api = "https://api.github.com/repos/open-telemetry/weaver/releases/assets/90
 provenance = "github-attestations"
 
 [[tools.hadolint]]
-version = "2.18.0"
+version = "2.19.0"
 backend = "aqua:hadolint/hadolint"
 
 [tools.hadolint."platforms.linux-arm64"]
-checksum = "sha256:61f3c19cecbc4f68966210e2af62add08648b7d321ef60e92f3710b8834cce3f"
-url = "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-linux-arm64"
-url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/955624820"
+checksum = "sha256:368ae353a7d9f473ec00c641b0d4940de3ee81f51396b8b6aec1e13201b7d89d"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/966461197"
 provenance = "github-attestations"
 
 [tools.hadolint."platforms.linux-arm64-musl"]
-checksum = "sha256:61f3c19cecbc4f68966210e2af62add08648b7d321ef60e92f3710b8834cce3f"
-url = "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-linux-arm64"
-url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/955624820"
+checksum = "sha256:368ae353a7d9f473ec00c641b0d4940de3ee81f51396b8b6aec1e13201b7d89d"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/966461197"
 provenance = "github-attestations"
 
 [tools.hadolint."platforms.linux-x64"]
-checksum = "sha256:5b4c1223c8490760ac79cc6993233a265c6f939ebd76c6abe86b4780b4753c68"
-url = "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-linux-x86_64"
-url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/955624819"
+checksum = "sha256:be87c92c3ffa61ebaaa241784b133250fdc024f3c15c3b86a02137d967af599c"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/966461193"
 provenance = "github-attestations"
 
 [tools.hadolint."platforms.linux-x64-musl"]
-checksum = "sha256:5b4c1223c8490760ac79cc6993233a265c6f939ebd76c6abe86b4780b4753c68"
-url = "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-linux-x86_64"
-url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/955624819"
+checksum = "sha256:be87c92c3ffa61ebaaa241784b133250fdc024f3c15c3b86a02137d967af599c"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/966461193"
 provenance = "github-attestations"
 
 [tools.hadolint."platforms.macos-arm64"]
-checksum = "sha256:0b79ded0a6621e0b5d2b03c793dfc7e3112ec6ec56e63505aa9ad16a5eb38bb1"
-url = "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-macos-arm64"
-url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/955624824"
+checksum = "sha256:ff2d6447076b5105bf1f322513c4a8ba6becc77d260b0ec401b5d5e9b9d04209"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-macos-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/966461185"
 provenance = "github-attestations"
 
 [tools.hadolint."platforms.macos-x64"]
-checksum = "sha256:0c7465c4b661bf40d195cd673b9746db4c4dddb74f259ff6856af86453d135e6"
-url = "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-macos-x86_64"
-url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/955624826"
+checksum = "sha256:4a1a5e637075bb55fd237d8e8efe2c972df3c9a40b8ac2f9a67be35b9af7cb06"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-macos-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/966461200"
 provenance = "github-attestations"
 
 [tools.hadolint."platforms.windows-x64"]
-checksum = "sha256:c169a2c76124487714ccb27c52eef47399b88440cb2b4953053df7ebb114bff1"
-url = "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-windows-x86_64.exe"
-url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/955624823"
+checksum = "sha256:38473ffdb2a6b6407398b7855707607ab0ca80be3de9c2a057878c7c4a6c572e"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-windows-x86_64.exe"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/966461199"
 provenance = "github-attestations"
 
 [[tools."pipx:mdformat"]]
